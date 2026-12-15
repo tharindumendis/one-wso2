@@ -30,7 +30,7 @@ import { COMPUTED_FIELDS, EMPTIED_BY_PERSON, LIST_CLEARED, LIST_FILLED, LIST_FIL
          MULTI_SEPARATOR, fromListKey, isMultiPicklist, picklistOf, type EventsConfig, type Field,
          type ListFill, type Tab } from './schema'
 import type { Reference } from './reference'
-import { UNKNOWN_STATE, countryOfContext, deriveAll, guessValues, multiParts, tidyMulti, validateRows,
+import { DUPLICATE, UNKNOWN_STATE, countryOfContext, deriveAll, guessValues, multiParts, tidyMulti, validateRows,
          type EventContext, type Issue, type Row } from './validate'
 import { isAnswerable } from './suggest'
 import { NOT_ENGLISH, TITLE_FIELD, titleIssue, titleKey, type Translation } from './titles'
@@ -532,6 +532,47 @@ export function answerState(model: Model, key: string, state: string,
     })
   }
   return changed ? revalidate({ ...model, tabs, dismissed }, ref, config) : model
+}
+
+/** Rows of one tab with the same email: one person, so one row is kept. */
+export interface DuplicateGroup {
+  /** The tab and the email, lower-cased. */
+  key: string
+  tab: Tab
+  /** As the first of the rows has it. */
+  email: string
+  /** In the tab's order; `number` is the row's number in the tab. */
+  rows: { id: string; number: number; data: Row }[]
+}
+
+/** Every email on more than one row of a tab, in tab order and the order the tab first
+ *  mentions them. */
+export function pendingDuplicates(model: Model): DuplicateGroup[] {
+  const out: DuplicateGroup[] = []
+  for (const [tab, rows] of Object.entries(model.tabs)) {
+    const groups = new Map<string, DuplicateGroup>()
+    rows.forEach((r, i) => {
+      const issue = r.issues.find(x => x.code === DUPLICATE)
+      if (!issue) return
+      const key = `${tab}|${issue.value.trim().toLowerCase()}`
+      let group = groups.get(key)
+      if (!group) {
+        group = { key, tab, email: issue.value.trim(), rows: [] }
+        groups.set(key, group)
+        out.push(group)
+      }
+      group.rows.push({ id: r.id, number: i + 1, data: r.data })
+    })
+  }
+  return out
+}
+
+/** Keep one row of a group and remove the rest. A row not in the group changes nothing. */
+export function keepRow(model: Model, key: string, rowId: string, ref: Reference,
+                        config: EventsConfig): Model {
+  const group = pendingDuplicates(model).find(g => g.key === key)
+  if (!group?.rows.some(r => r.id === rowId)) return model
+  return removeRows(model, group.tab, group.rows.filter(r => r.id !== rowId).map(r => r.id), ref, config)
 }
 
 /** Dismiss the suggestions on these cells. The value is untouched, so the cell stays

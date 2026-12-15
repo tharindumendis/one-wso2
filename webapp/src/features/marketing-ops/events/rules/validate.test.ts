@@ -80,9 +80,14 @@ describe("email", () => {
 });
 
 describe("duplicates", () => {
-  it("flags every repeat of an email after the first, ignoring case and spaces", () => {
-    const out = messages([{ email: "a@x.io" }, { email: "b@x.io" }, { email: " A@X.IO " }, { email: "a@x.io" }]);
-    expect(out).toEqual([[], [], ["Same email as row 1."], ["Same email as row 1."]]);
+  it("flags every row with the same email, the first too, ignoring case and spaces", () => {
+    const out = messages([{ email: "a@x.io" }, { email: "b@x.io" }, { email: " A@X.IO " }, { email: "c@x.io" }, { email: "c@x.io" }]);
+    expect(out).toEqual([["Same email as row 3."], [], ["Same email as row 1."], ["Same email as row 5."], ["Same email as row 4."]]);
+  });
+
+  it("names every other row when there are more than two", () => {
+    const out = messages([{ email: "a@x.io" }, { email: "a@x.io" }, { email: "a@x.io" }]);
+    expect(out[1]).toEqual(["Same email as rows 1, 3."]);
   });
 });
 

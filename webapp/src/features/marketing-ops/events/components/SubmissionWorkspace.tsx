@@ -88,6 +88,8 @@ import {
   pendingTitles,
   pendingStates,
   answerState,
+  pendingDuplicates,
+  keepRow,
   pendingValues,
   answerValue,
   reject,
@@ -127,6 +129,7 @@ import { ChangeListButton } from "./ChangeList";
 import FillDialog, { type FillTarget } from "./FillDialog";
 import TitleDialog from "./TitleDialog";
 import StateDialog from "./StateDialog";
+import DuplicateDialog from "./DuplicateDialog";
 import ValueDialog from "./ValueDialog";
 import PushPanel from "./PushPanel";
 import {
@@ -141,7 +144,7 @@ import {
   TabRail,
   WorkspaceHead,
 } from "./EventsUi";
-import { campaignIdFrom } from "../rules/validate";
+import { DUPLICATE, campaignIdFrom } from "../rules/validate";
 import { campaignUrlHint } from "../lib/campaignUrl";
 import { describeEventsError } from "../lib/serverError";
 import { leadOwnersProblems, normaliseOwners, type LeadOwnerShare } from "../lib/owners";
@@ -366,6 +369,8 @@ function Workspace({
   const [reviewingTitles, setReviewingTitles] = useState(false);
   /** The state dialog (StateDialog). */
   const [reviewingStates, setReviewingStates] = useState(false);
+  /** The duplicate-email dialog (DuplicateDialog). */
+  const [reviewingDuplicates, setReviewingDuplicates] = useState(false);
   /** The multi-select column whose values not on the list are being gone through
    *  (ValueDialog), or null. */
   const [reviewingValues, setReviewingValues] = useState<Field | null>(null);
@@ -847,6 +852,22 @@ function Workspace({
     [model, ref, config, apply],
   );
   const statesLeft = useMemo(() => (model ? pendingStates(model) : []), [model]);
+
+  /** One email settled: the row kept, the others removed — one undo step. */
+  const onKeepRow = useCallback(
+    (key: string, rowId: string) => {
+      if (!model) return;
+      const next = keepRow(model, key, rowId, ref, config);
+      if (next !== model) apply(next);
+    },
+    [model, ref, config, apply],
+  );
+  const duplicatesLeft = useMemo(() => (model ? pendingDuplicates(model) : []), [model]);
+  const columnsOf = useCallback(
+    (tab: string) =>
+      columnsFor(model?.tabs[tab] ?? [], tab, config).map((field) => ({ field, label: labelOf(config, tab, field) })),
+    [model, config],
+  );
 
   /** One value not on a multi-select list answered on every row that holds it — one undo
    *  step per answer. */
@@ -1559,6 +1580,7 @@ function Workspace({
                         reviewValues={reviewValues}
                         onReviewValues={(field) => setReviewingValues(field)}
                         onReviewStates={() => setReviewingStates(true)}
+                        onReviewDuplicates={() => setReviewingDuplicates(true)}
                         onJump={(field) => {
                           const off = jumpTo?.field === field;
                           setJumpTo(off ? null : { field, nonce: (jumpTo?.nonce ?? 0) + 1 });
@@ -1720,6 +1742,14 @@ function Workspace({
         pending={valuesLeft}
         onAnswer={onAnswerValue}
         onClose={() => setReviewingValues(null)}
+      />
+
+      <DuplicateDialog
+        open={reviewingDuplicates}
+        pending={duplicatesLeft}
+        columnsOf={columnsOf}
+        onKeep={onKeepRow}
+        onClose={() => setReviewingDuplicates(false)}
       />
 
       <StateDialog
@@ -2183,7 +2213,7 @@ function describeIssues(model: Model, config: EventsConfig): { lines: string[]; 
     const groups = new Map<string, number[]>();
     rows.forEach((row, i) => {
       for (const issue of row.issues) {
-        if (UNUSABLE_FIELDS.has(issue.field) && issue.code !== "duplicate") unusable = true;
+        if (UNUSABLE_FIELDS.has(issue.field) && issue.code !== DUPLICATE) unusable = true;
         const key = `${labelOf(config, tab, issue.field)} — ${issue.message}`;
         groups.set(key, [...(groups.get(key) ?? []), i + 1]);
       }

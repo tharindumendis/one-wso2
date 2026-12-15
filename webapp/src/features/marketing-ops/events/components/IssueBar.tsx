@@ -47,6 +47,7 @@ export default function IssueBar({
   reviewValues,
   onReviewValues,
   onReviewStates,
+  onReviewDuplicates,
 }: {
   groups: FieldIssues[];
   editable: boolean;
@@ -62,6 +63,8 @@ export default function IssueBar({
   onReviewValues?: (field: string) => void;
   /** States not on their country's list, which open the state dialog. */
   onReviewStates?: () => void;
+  /** Emails on more than one row, which open the duplicate dialog. */
+  onReviewDuplicates?: () => void;
 }) {
   const tones = useToneColors();
 
@@ -96,6 +99,8 @@ export default function IssueBar({
         // A state the model guessed is answered one at a time too (StateDialog); a
         // spelling fix from Salesforce's own list still goes in bulk.
         const states = !!onReviewStates && g.states.length > 0;
+        // Rows sharing an email: which one to keep is a person's call (DuplicateDialog).
+        const duplicates = !!onReviewDuplicates && g.duplicates.length > 0;
         const oneByOne = [...(titles ? g.translations : []), ...(states ? g.aiStates : [])];
         const inBulk = g.suggested.filter((c) => !oneByOne.some((t) => t.row_id === c.row_id));
         const canFix = inBulk.length > 0;
@@ -219,6 +224,25 @@ export default function IssueBar({
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => onReviewStates?.()}
+                    sx={{ ...action, width: "auto", px: 0.9, gap: 0.5, color: tones.accepted, fontFamily: "inherit" }}
+                  >
+                    <ListChecks size={12} />
+                    <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: "inherit" }}>
+                      Review
+                    </Typography>
+                  </Box>
+                </Tooltip>
+              </>
+            )}
+            {editable && duplicates && (
+              <>
+                <Box sx={{ width: "1px", bgcolor: tint(colour, 0.25), flexShrink: 0 }} />
+                <Tooltip title="Go through each repeated email: pick the row to keep" arrow>
+                  <Box
+                    component="button"
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onReviewDuplicates?.()}
                     sx={{ ...action, width: "auto", px: 0.9, gap: 0.5, color: tones.accepted, fontFamily: "inherit" }}
                   >
                     <ListChecks size={12} />

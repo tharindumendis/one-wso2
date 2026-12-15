@@ -28,7 +28,7 @@ const cell = (row_id: string) => ({ row_id, field: "job_title" });
 
 function renderBar(group: Partial<FieldIssues>) {
   const props = {
-    groups: [{ field: "job_title", label: "Job Title", suggested: [], translations: [], states: [], aiStates: [], blocked: 0, ...group }],
+    groups: [{ field: "job_title", label: "Job Title", suggested: [], translations: [], states: [], aiStates: [], duplicates: [], blocked: 0, ...group }],
     editable: true,
     onAccept: vi.fn(),
     onReject: vi.fn(),
@@ -73,7 +73,7 @@ describe("IssueBar on a multi-select column", () => {
     const onReviewValues = vi.fn();
     render(
       <IssueBar
-        groups={[{ field: "lead_area_of_interest", label: "Area", suggested: [], translations: [], states: [], aiStates: [], blocked: 2 }]}
+        groups={[{ field: "lead_area_of_interest", label: "Area", suggested: [], translations: [], states: [], aiStates: [], duplicates: [], blocked: 2 }]}
         editable
         onAccept={vi.fn()}
         onReject={vi.fn()}
@@ -90,7 +90,7 @@ describe("IssueBar on State", () => {
   const st = (row_id: string) => ({ row_id, field: "state" });
   function renderState(group: Partial<FieldIssues>) {
     const props = {
-      groups: [{ field: "state", label: "State", suggested: [], translations: [], states: [], aiStates: [], blocked: 0, ...group }],
+      groups: [{ field: "state", label: "State", suggested: [], translations: [], states: [], aiStates: [], duplicates: [], blocked: 0, ...group }],
       editable: true,
       onAccept: vi.fn(),
       onReject: vi.fn(),
@@ -124,5 +124,23 @@ describe("IssueBar on State", () => {
   it("has no Review when no state is off the list", () => {
     renderState({ blocked: 1 });
     expect(screen.queryByRole("button", { name: /Go through each state/ })).toBeNull();
+  });
+});
+
+describe("IssueBar on Email", () => {
+  const em = (row_id: string) => ({ row_id, field: "email" });
+
+  it("opens the duplicate dialog when an email is on more than one row", async () => {
+    const user = userEvent.setup();
+    const props = {
+      groups: [{ field: "email", label: "Email", suggested: [], translations: [], states: [], aiStates: [], duplicates: [em("r1"), em("r2")], blocked: 2 }],
+      editable: true,
+      onAccept: vi.fn(),
+      onReject: vi.fn(),
+      onReviewDuplicates: vi.fn(),
+    };
+    render(<IssueBar {...props} />);
+    await user.click(screen.getByRole("button", { name: /pick the row to keep/ }));
+    expect(props.onReviewDuplicates).toHaveBeenCalledTimes(1);
   });
 });

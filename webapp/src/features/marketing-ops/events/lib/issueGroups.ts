@@ -20,7 +20,7 @@
 import type { GridRow } from "../rules/model";
 import { labelOf, type EventsConfig, type Tab } from "../rules/schema";
 import { NOT_ENGLISH } from "../rules/titles";
-import { UNKNOWN_STATE } from "../rules/validate";
+import { DUPLICATE, UNKNOWN_STATE } from "../rules/validate";
 
 export interface FieldIssues {
   field: string;
@@ -38,6 +38,9 @@ export interface FieldIssues {
   /** The suggested cells whose suggestion for a state came from the model: answered in
    *  the state dialog, not in bulk. A subset of `suggested`. */
   aiStates: { row_id: string; field: string }[];
+  /** Cells holding an email another row of the tab has too, which the duplicate dialog
+   *  goes through one email at a time. */
+  duplicates: { row_id: string; field: string }[];
   /** Cells only the user can resolve. */
   blocked: number;
 }
@@ -55,6 +58,7 @@ export function issuesByField(
     const translations: { row_id: string; field: string }[] = [];
     const states: { row_id: string; field: string }[] = [];
     const aiStates: { row_id: string; field: string }[] = [];
+    const duplicates: { row_id: string; field: string }[] = [];
     let blocked = 0;
     for (const row of rows) {
       const issue = row.issues.find((i) => i.field === field);
@@ -63,6 +67,8 @@ export function issuesByField(
       // on the same cell, and the state still has to be answered.
       const state = row.issues.find((i) => i.field === field && i.code === UNKNOWN_STATE && !!i.value.trim());
       if (state) states.push({ row_id: row.id, field });
+      // On its own too: an address that is also malformed has that finding first.
+      if (row.issues.some((i) => i.field === field && i.code === DUPLICATE)) duplicates.push({ row_id: row.id, field });
       if (issue.suggestion) {
         suggested.push({ row_id: row.id, field });
         if (issue.code === NOT_ENGLISH) translations.push({ row_id: row.id, field });
@@ -70,7 +76,7 @@ export function issuesByField(
       } else blocked++;
     }
     if (suggested.length || blocked) {
-      out.push({ field, label: labelOf(config, tab, field), suggested, translations, states, aiStates, blocked });
+      out.push({ field, label: labelOf(config, tab, field), suggested, translations, states, aiStates, duplicates, blocked });
     }
   }
   return out;

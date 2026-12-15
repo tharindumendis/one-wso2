@@ -60,6 +60,8 @@ export type Row = Record<string, string>
 
 /** A state that isn't one of Salesforce's states for the row's country. */
 export const UNKNOWN_STATE = 'unknown_state'
+/** The same email on more than one row of a tab. */
+export const DUPLICATE = 'duplicate'
 
 /** A state finding's context: the country whose states it was checked against. */
 export const stateContext = (country: string | undefined): string => `country is ${country ?? ''}`
@@ -475,17 +477,21 @@ export function validateRows(rows: Row[], tab: Tab, ref: Reference,
   // a cross-row rule, so it lives here rather than in validateRow. Said in the grid, so
   // it is fixed alongside everything else instead of surfacing only at Review. The server
   // refuses the same thing at review; both ignore case and surrounding spaces.
-  const first = new Map<string, number>()
+  //
+  // Every row with the email is flagged, the first too: which one to keep is the
+  // question (DuplicateDialog), and it may well not be the first.
+  const byEmail = new Map<string, number[]>()
   rows.forEach((r, i) => {
     const email = get(r, SPECIAL.email).toLowerCase()
-    if (!email) return
-    const seen = first.get(email)
-    if (seen === undefined) {
-      first.set(email, i)
-    } else {
-      issues[i].push({ field: SPECIAL.email, code: 'duplicate', bucket: 'needs_you', value: get(r, SPECIAL.email),
-                       message: `Same email as row ${seen + 1}.` })
-    }
+    if (email) byEmail.set(email, [...(byEmail.get(email) ?? []), i])
   })
+  for (const at of byEmail.values()) {
+    if (at.length < 2) continue
+    for (const i of at) {
+      const others = at.filter(j => j !== i).map(j => j + 1)
+      issues[i].push({ field: SPECIAL.email, code: DUPLICATE, bucket: 'needs_you', value: get(rows[i], SPECIAL.email),
+                       message: `Same email as ${others.length === 1 ? 'row' : 'rows'} ${others.join(', ')}.` })
+    }
+  }
   return issues
 }
