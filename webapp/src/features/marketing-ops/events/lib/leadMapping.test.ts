@@ -99,6 +99,24 @@ describe("applyMapping", () => {
     expect(out.skipped).toBe(1); // the row with only a badge id
   });
 
+  it("leaves out a row the same as an earlier one in every mapped column, and counts it", () => {
+    const scans = [
+      ["Nombre", "Correo", "Empresa", "Scanned at"],
+      ["Ana Silva", "ana@acme.io", "ACME", "10:02"],
+      ["Ana Silva", "ana@acme.io", "ACME", "10:05"], // the same badge again
+      ["Ana Silva", "ana@acme.io", "Acme Ltd", "11:00"], // differs: kept, the grid flags the email
+    ];
+    const out = applyMapping(scans, 0, DEFS, [
+      entry("First Name", 0, "first"),
+      entry("Last Name", 0, "last"),
+      entry("Email", 1),
+      entry("Company", 2),
+    ]);
+    expect(out.rows.map((r) => r[3])).toEqual(["ACME", "Acme Ltd"]);
+    expect(out.repeats).toBe(1);
+    expect(out.skipped).toBe(0);
+  });
+
   it("leaves unmapped and computed columns empty, even when the mapping names a computed one", () => {
     const out = applyMapping(rows, 1, DEFS, [entry("Email", 1), entry("score", 3)]);
     expect(out.rows[0]).toEqual(["", "", "ana@acme.io", "", ""]);

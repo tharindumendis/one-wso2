@@ -68,6 +68,9 @@ export interface ParsedTab {
   /** Definitions with no matching heading in the sheet. */
   missingHeaders: string[]
   scaffoldingSkipped: number
+  /** Rows identical in every imported column to an earlier row on the tab: left out, so
+   *  a badge scanned twice is one lead. */
+  repeatsRemoved: number
 }
 
 /** A sheet that was not imported, and what it would have cost. */
@@ -320,6 +323,8 @@ function parseTab(tab: Tab, table: string[][], headerRow: number,
 
   const rows: Row[] = []
   let scaffoldingSkipped = 0
+  let repeatsRemoved = 0
+  const seen = new Set<string>()
   for (const cells of table.slice(headerRow + 1)) {
     const row: Row = {}
     for (const [index, field] of columns) {
@@ -327,9 +332,17 @@ function parseTab(tab: Tab, table: string[][], headerRow: number,
       if (value) row[field] = value
     }
     // The whole point: furniture is not a lead.
-    if (IDENTITY_FIELDS.some(f => row[f])) rows.push(row)
-    else if (Object.keys(row).length) scaffoldingSkipped++
+    if (IDENTITY_FIELDS.some(f => row[f])) {
+      // Only an exact repeat: a row differing in any cell is still the person's to judge
+      // (the grid flags a repeated email).
+      const key = JSON.stringify(Object.entries(row))
+      if (seen.has(key)) repeatsRemoved++
+      else {
+        seen.add(key)
+        rows.push(row)
+      }
+    } else if (Object.keys(row).length) scaffoldingSkipped++
   }
 
-  return { tab, rows, undefinedHeaders, missingHeaders, scaffoldingSkipped }
+  return { tab, rows, undefinedHeaders, missingHeaders, scaffoldingSkipped, repeatsRemoved }
 }

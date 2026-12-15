@@ -429,6 +429,11 @@ export default function LeadMapping({
             hint="Rows with values only in columns that aren't mapped"
           />
           <Stat
+            label="Repeats removed"
+            value={output ? output.repeats.toLocaleString() : "…"}
+            hint="Rows the same as an earlier row in every mapped column"
+          />
+          <Stat
             label="Needs a look"
             value={loading ? "…" : String(attentionCount)}
             color={!loading && attentionCount ? "warning.main" : undefined}

@@ -102,6 +102,9 @@ export interface Output {
   rows: string[][];
   /** Source rows with values, but none in a mapped column: left out. */
   skipped: number;
+  /** Rows identical in every column to an earlier row: left out, so a badge scanned
+   *  twice is one lead. */
+  repeats: number;
 }
 
 /** Copy the mapped values of every row under the heading row into the status's columns. A
@@ -110,12 +113,24 @@ export interface Output {
 export function applyMapping(rows: string[][], headerRow: number, defs: FieldDef[], mapping: MappingEntry[]): Output {
   const byField = new Map(mapping.map((entry) => [entry.field_name, entry]));
   const entries = defs.map((def) => (def.computed ? undefined : byField.get(def.field_name)));
-  const out: Output = { header: defs.map((def) => def.header_label), rows: [], skipped: 0 };
+  const out: Output = { header: defs.map((def) => def.header_label), rows: [], skipped: 0, repeats: 0 };
+  const seen = new Set<string>();
   for (const row of rows.slice(headerRow + 1)) {
     if (!row.some(Boolean)) continue;
     const cells = entries.map((entry) => valueOf(row, entry));
-    if (cells.some(Boolean)) out.rows.push(cells);
-    else out.skipped++;
+    if (!cells.some(Boolean)) {
+      out.skipped++;
+      continue;
+    }
+    // Compared on what goes into the list, not the whole source row: a scanner's own
+    // columns (the scan time) differ between two scans of the same badge.
+    const key = JSON.stringify(cells);
+    if (seen.has(key)) {
+      out.repeats++;
+      continue;
+    }
+    seen.add(key);
+    out.rows.push(cells);
   }
   return out;
 }

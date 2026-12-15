@@ -1980,7 +1980,10 @@ function UploadSummary({ note, onDismiss }: { note: ParsedWorkbook; onDismiss: (
     t.undefinedHeaders.filter((h) => h.filled > 0).map((h) => ({ tab: t.tab, ...h })),
   );
 
-  if (!lostTabs.length && !lostCols.length) return null;
+  const repeats = note.tabs.filter((t) => t.repeatsRemoved > 0);
+  const repeatCount = repeats.reduce((n, t) => n + t.repeatsRemoved, 0);
+
+  if (!lostTabs.length && !lostCols.length && !repeatCount) return null;
 
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const what = [
@@ -2015,12 +2018,22 @@ function UploadSummary({ note, onDismiss }: { note: ParsedWorkbook; onDismiss: (
           <TriangleAlert size={15} />
         </Box>
         <Typography sx={{ fontSize: 13, flex: 1, minWidth: 0 }} noWrap>
-          <b>{what}</b> {lostTabs.length + lostCols.length === 1 ? "wasn't" : "weren't"} imported
+          {what && (
+            <>
+              <b>{what}</b> {lostTabs.length + lostCols.length === 1 ? "wasn't" : "weren't"} imported
+            </>
+          )}
           {lostRows > 0 && (
             <Box component="span" sx={{ color: "text.secondary" }}>
               {" "}
               — including {plural(lostRows, "row", "rows")} on tabs that aren't member statuses
             </Box>
+          )}
+          {what && repeatCount > 0 && " · "}
+          {repeatCount > 0 && (
+            <>
+              <b>{plural(repeatCount, "repeated row", "repeated rows")}</b> removed
+            </>
           )}
         </Typography>
         <Button onClick={() => setOpen(true)} sx={{ ...quietBtn, fontSize: 12, minWidth: 0 }}>
@@ -2056,6 +2069,29 @@ function UploadSummary({ note, onDismiss }: { note: ParsedWorkbook; onDismiss: (
                     <Box component="span" sx={{ color: "text.secondary" }}>
                       {" "}
                       — {plural(x.rowCount, "row", "rows")}
+                    </Box>
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          )}
+
+          {repeats.length > 0 && (
+            <Box sx={{ mb: 3 }}>
+              <Typography sx={SECTION}>Repeated rows</Typography>
+              <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>
+                Same as an earlier row on the tab in every column.
+              </Typography>
+              {repeats.map((t) => (
+                <Box key={t.tab} sx={LINE}>
+                  <Box sx={{ color: "text.secondary", display: "inline-flex", flexShrink: 0 }}>
+                    <Table2 size={13} />
+                  </Box>
+                  <Typography sx={{ fontSize: 13 }}>
+                    <b>{t.tab}</b>
+                    <Box component="span" sx={{ color: "text.secondary" }}>
+                      {" "}
+                      — {plural(t.repeatsRemoved, "row", "rows")}
                     </Box>
                   </Typography>
                 </Box>
