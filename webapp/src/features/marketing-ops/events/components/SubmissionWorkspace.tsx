@@ -853,14 +853,15 @@ function Workspace({
   );
   const statesLeft = useMemo(() => (model ? pendingStates(model) : []), [model]);
 
-  /** One email settled: the row kept, the others removed — one undo step. */
+  /** One email settled: the row kept, the others removed — one undo step. Not while a
+   *  workbook is read: the new file replaces the list and the undo history with it. */
   const onKeepRow = useCallback(
     (key: string, rowId: string) => {
-      if (!model) return;
+      if (!model || uploading) return;
       const next = keepRow(model, key, rowId, ref, config);
       if (next !== model) apply(next);
     },
-    [model, ref, config, apply],
+    [model, uploading, ref, config, apply],
   );
   const duplicatesLeft = useMemo(() => (model ? pendingDuplicates(model) : []), [model]);
   const columnsOf = useCallback(
@@ -1580,7 +1581,7 @@ function Workspace({
                         reviewValues={reviewValues}
                         onReviewValues={(field) => setReviewingValues(field)}
                         onReviewStates={() => setReviewingStates(true)}
-                        onReviewDuplicates={() => setReviewingDuplicates(true)}
+                        onReviewDuplicates={uploading ? undefined : () => setReviewingDuplicates(true)}
                         onJump={(field) => {
                           const off = jumpTo?.field === field;
                           setJumpTo(off ? null : { field, nonce: (jumpTo?.nonce ?? 0) + 1 });
@@ -1745,7 +1746,7 @@ function Workspace({
       />
 
       <DuplicateDialog
-        open={reviewingDuplicates}
+        open={reviewingDuplicates && !uploading}
         pending={duplicatesLeft}
         columnsOf={columnsOf}
         onKeep={onKeepRow}
@@ -2110,7 +2111,7 @@ function UploadSummary({ note, onDismiss }: { note: ParsedWorkbook; onDismiss: (
             <Box sx={{ mb: 3 }}>
               <Typography sx={SECTION}>Repeated rows</Typography>
               <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>
-                Same as an earlier row on the tab in every column.
+                Same as an earlier row on the tab in every imported column.
               </Typography>
               {repeats.map((t) => (
                 <Box key={t.tab} sx={LINE}>

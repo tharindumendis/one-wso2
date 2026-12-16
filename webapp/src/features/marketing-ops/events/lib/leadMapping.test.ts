@@ -102,9 +102,9 @@ describe("applyMapping", () => {
   it("leaves out a row the same as an earlier one in every mapped column, and counts it", () => {
     const scans = [
       ["Nombre", "Correo", "Empresa", "Scanned at"],
-      ["Ana Silva", "ana@acme.io", "ACME", "10:02"],
-      ["Ana Silva", "ana@acme.io", "ACME", "10:05"], // the same badge again
-      ["Ana Silva", "ana@acme.io", "Acme Ltd", "11:00"], // differs: kept, the grid flags the email
+      ["Ana Silva", "ana@example.com", "ACME", "10:02"],
+      ["Ana Silva", "ana@example.com", "ACME", "10:05"], // the same badge again
+      ["Ana Silva", "ana@example.com", "Acme Ltd", "11:00"], // differs: kept, the grid flags the email
     ];
     const out = applyMapping(scans, 0, DEFS, [
       entry("First Name", 0, "first"),

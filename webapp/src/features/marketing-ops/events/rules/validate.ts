@@ -469,6 +469,13 @@ export function validateRow(row: Row, tab: Tab, ref: Reference, config: EventsCo
  *  "mailto:". The same pattern the server checks at submit; keep the two in step. */
 export const EMAIL_RE = /^[^@\s:<>,;"()[\]]+@[^@\s.,;:<>"()[\]]+(\.[^@\s.,;:<>"()[\]]+)+$/
 
+/** How many other rows a duplicate message names before it gives just a count. */
+const MAX_NAMED_ROWS = 5
+
+function sameEmailAs(others: number[]): string {
+  return `Same email as ${others.length === 1 ? 'row' : 'rows'} ${others.join(', ')}.`
+}
+
 export function validateRows(rows: Row[], tab: Tab, ref: Reference,
                              config: EventsConfig): Issue[][] {
   const issues = rows.map(r => validateRow(r, tab, ref, config))
@@ -483,14 +490,22 @@ export function validateRows(rows: Row[], tab: Tab, ref: Reference,
   const byEmail = new Map<string, number[]>()
   rows.forEach((r, i) => {
     const email = get(r, SPECIAL.email).toLowerCase()
-    if (email) byEmail.set(email, [...(byEmail.get(email) ?? []), i])
+    if (!email) return
+    const at = byEmail.get(email)
+    if (at) at.push(i)
+    else byEmail.set(email, [i])
   })
   for (const at of byEmail.values()) {
     if (at.length < 2) continue
+    // A big group is named by its size, not row by row: the message is rebuilt on every
+    // edit, and listing thousands of rows on each of thousands of rows is quadratic. The
+    // dialog shows every row of the group.
+    const big = at.length > MAX_NAMED_ROWS + 1
     for (const i of at) {
-      const others = at.filter(j => j !== i).map(j => j + 1)
-      issues[i].push({ field: SPECIAL.email, code: DUPLICATE, bucket: 'needs_you', value: get(rows[i], SPECIAL.email),
-                       message: `Same email as ${others.length === 1 ? 'row' : 'rows'} ${others.join(', ')}.` })
+      const message = big
+        ? `Same email as ${at.length - 1} other rows.`
+        : sameEmailAs(at.filter(j => j !== i).map(j => j + 1))
+      issues[i].push({ field: SPECIAL.email, code: DUPLICATE, bucket: 'needs_you', value: get(rows[i], SPECIAL.email), message })
     }
   }
   return issues

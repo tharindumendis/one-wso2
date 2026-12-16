@@ -21,15 +21,34 @@
 //
 // Once per ten seconds at most: if the chunk is still missing straight after a reload,
 // the error shows as before rather than the page reloading forever. Without session
-// storage there is no way to tell, so it doesn't reload at all.
+// storage there is no way to tell, so it doesn't reload at all. Nor while a page holds
+// edits a reload would lose (holdStaleChunkReload): the error shows, and the person
+// decides when to reload.
+//
+// Only a reload cancels the event, so Vite doesn't also surface the error the moment
+// before the page goes.
 
 const KEY = "one-app:stale-chunk-reload";
 const WINDOW_MS = 10_000;
 
+let holds = 0;
+
+/** No automatic reload until the returned release is called. */
+export function holdStaleChunkReload(): () => void {
+  holds += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds -= 1;
+  };
+}
+
 type Win = Pick<Window, "addEventListener" | "sessionStorage"> & { location: Pick<Location, "reload"> };
 
 export function reloadOnStaleChunk(win: Win = window, now: () => number = Date.now): void {
-  win.addEventListener("vite:preloadError", () => {
+  win.addEventListener("vite:preloadError", (event) => {
+    if (holds > 0) return;
     try {
       const last = Number(win.sessionStorage.getItem(KEY)) || 0;
       if (now() - last < WINDOW_MS) return;
@@ -37,6 +56,7 @@ export function reloadOnStaleChunk(win: Win = window, now: () => number = Date.n
     } catch {
       return;
     }
+    event.preventDefault();
     win.location.reload();
   });
 }

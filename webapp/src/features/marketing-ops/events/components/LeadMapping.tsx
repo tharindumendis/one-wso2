@@ -60,6 +60,7 @@ import { ConfirmDialog, Count, Panel, WorkspaceHead } from "./EventsUi";
 import LeadMappingTable from "./LeadMappingTable";
 import { fieldLabel, primaryBtn, quietBtn } from "./eventsStyles";
 import { useWarnBeforeUnload } from "../lib/useWarnBeforeUnload";
+import { holdStaleChunkReload } from "../../../../utils/staleChunkReload";
 import type { ListFill } from "../rules/schema";
 
 // The mapping, and everything it did, on one screen.
@@ -128,6 +129,8 @@ export default function LeadMapping({
   const [mapping, setMapping] = useState<MappingEntry[] | null>(null);
   /** The mapping as suggested, for "Reset to suggestion". */
   const [suggested, setSuggested] = useState<MappingEntry[] | null>(null);
+  /** The mapping first shown: the suggestion, or all unmapped when there was none. */
+  const [start, setStart] = useState<MappingEntry[] | null>(null);
   const [claude, setClaude] = useState<ClaudeStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -162,6 +165,7 @@ export default function LeadMapping({
     const request = ++latest.current;
     setMapping(null);
     setSuggested(null);
+    setStart(null);
     setClaude(null);
     setError(null);
     setExportError(null);
@@ -179,18 +183,26 @@ export default function LeadMapping({
       if (!response) throw new Error("The server sent an empty answer.");
       setMapping(response.mapping);
       setSuggested(response.mapping);
+      setStart(response.mapping);
       setClaude(response.claude);
     } catch (e) {
       if (request !== latest.current) return;
       setError(leadImportError(e));
-      setMapping(unmapped(defs));
+      const none = unmapped(defs);
+      setMapping(none);
       setSuggested(null);
+      setStart(none);
     }
   }, [mutateAsync, status, sources, defs]);
 
   useEffect(() => {
     void ask();
   }, [ask]);
+
+  // A reload after a deploy would start over from a new suggestion: while the person has
+  // changed the mapping, a missing chunk shows its error instead of reloading.
+  const edited = mapping !== null && mapping !== start;
+  useEffect(() => (edited ? holdStaleChunkReload() : undefined), [edited]);
 
   const output = useMemo(
     () => (mapping ? applyMapping(rows, headerRow, defs, mapping) : null),

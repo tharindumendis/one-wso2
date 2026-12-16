@@ -81,13 +81,21 @@ describe("email", () => {
 
 describe("duplicates", () => {
   it("flags every row with the same email, the first too, ignoring case and spaces", () => {
-    const out = messages([{ email: "a@x.io" }, { email: "b@x.io" }, { email: " A@X.IO " }, { email: "c@x.io" }, { email: "c@x.io" }]);
+    const out = messages([{ email: "a@example.test" }, { email: "b@example.test" }, { email: " A@EXAMPLE.TEST " }, { email: "c@example.test" }, { email: "c@example.test" }]);
     expect(out).toEqual([["Same email as row 3."], [], ["Same email as row 1."], ["Same email as row 5."], ["Same email as row 4."]]);
   });
 
   it("names every other row when there are more than two", () => {
-    const out = messages([{ email: "a@x.io" }, { email: "a@x.io" }, { email: "a@x.io" }]);
+    const out = messages([{ email: "a@example.test" }, { email: "a@example.test" }, { email: "a@example.test" }]);
     expect(out[1]).toEqual(["Same email as rows 1, 3."]);
+  });
+
+  it("gives a count rather than every row when the group is big", () => {
+    const out = messages(Array.from({ length: 7 }, () => ({ email: "a@example.test" })));
+    expect(out[0]).toEqual(["Same email as 6 other rows."]);
+    expect(messages(Array.from({ length: 6 }, () => ({ email: "a@example.test" })))[0]).toEqual([
+      "Same email as rows 2, 3, 4, 5, 6.",
+    ]);
   });
 });
 

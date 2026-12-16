@@ -23,21 +23,21 @@ import DuplicateDialog from "./DuplicateDialog";
 import type { DuplicateGroup } from "../rules/model";
 
 const ANA: DuplicateGroup = {
-  key: "Booth|ana@acme.io",
+  key: "Booth|ana@example.com",
   tab: "Booth",
-  email: "ana@acme.io",
+  email: "ana@example.com",
   rows: [
-    { id: "r1", number: 2, data: { email: "ana@acme.io", company: "ACME", job_title: "" } },
-    { id: "r2", number: 5, data: { email: "ana@acme.io", company: "Acme Ltd", job_title: "CTO" } },
+    { id: "r1", number: 2, data: { email: "ana@example.com", company: "ACME", job_title: "" } },
+    { id: "r2", number: 5, data: { email: "ana@example.com", company: "Acme Ltd", job_title: "CTO" } },
   ],
 };
 const LUD: DuplicateGroup = {
-  key: "Booth|lvb@x.de",
+  key: "Booth|lvb@example.org",
   tab: "Booth",
-  email: "lvb@x.de",
+  email: "lvb@example.org",
   rows: [
-    { id: "r3", number: 3, data: { email: "lvb@x.de" } },
-    { id: "r4", number: 4, data: { email: "LVB@x.de" } },
+    { id: "r3", number: 3, data: { email: "lvb@example.org" } },
+    { id: "r4", number: 4, data: { email: "LVB@example.org" } },
   ],
 };
 const columnsOf = () => [
@@ -56,7 +56,7 @@ function renderDialog(pending: DuplicateGroup[]) {
 describe("DuplicateDialog", () => {
   it("shows the rows side by side, only the columns with a value, and the cells that differ", () => {
     renderDialog([ANA]);
-    expect(screen.getByText("ana@acme.io", { selector: "p" })).toBeTruthy();
+    expect(screen.getByText("ana@example.com", { selector: "p" })).toBeTruthy();
     expect(screen.getByText("Acme Ltd")).toBeTruthy();
     expect(screen.getByText("CTO")).toBeTruthy();
     expect(screen.queryByText("Phone")).toBeNull();
@@ -90,8 +90,8 @@ describe("DuplicateDialog", () => {
     const user = userEvent.setup();
     renderDialog([ANA, LUD]);
     await user.click(screen.getByRole("button", { name: "Skip for now" }));
-    expect(screen.getByText("lvb@x.de", { selector: "p" })).toBeTruthy();
+    expect(screen.getByText("lvb@example.org", { selector: "p" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Skip for now" }));
-    expect(screen.getByText("ana@acme.io", { selector: "p" })).toBeTruthy();
+    expect(screen.getByText("ana@example.com", { selector: "p" })).toBeTruthy();
   });
 });

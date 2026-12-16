@@ -34,20 +34,20 @@ const config: EventsConfig = {
   fields: { Booth: fields, Session: fields },
 };
 const ref: Reference = { countries: [], states: {}, stateRequired: [], assisted: false };
-const event = { name: "DSI Forum", date: "2026-11-20", campaignUrl: "" };
+const event = { name: "Test Event", date: "2026-11-20", campaignUrl: "" };
 
 function load(): Model {
   return fromPayload(
     {
       tabs: {
         Booth: [
-          { email: "ana@acme.io", company: "ACME" },
-          { email: "b@x.io", company: "B" },
-          { email: " ANA@acme.io", company: "Acme Ltd" },
-          { email: "ana@acme.io", company: "Acme" },
+          { email: "ana@example.com", company: "ACME" },
+          { email: "b@example.test", company: "B" },
+          { email: " ANA@example.com", company: "Acme Ltd" },
+          { email: "ana@example.com", company: "Acme" },
         ],
         // Another lead type: not a duplicate of Booth's.
-        Session: [{ email: "ana@acme.io", company: "ACME" }],
+        Session: [{ email: "ana@example.com", company: "ACME" }],
       },
     },
     event,
@@ -60,7 +60,7 @@ describe("pendingDuplicates", () => {
   it("groups the rows of a tab by email, ignoring case and spaces, with their row numbers", () => {
     const groups = pendingDuplicates(load());
     expect(groups.map((g) => [g.key, g.email, g.rows.map((r) => r.number)])).toEqual([
-      ["Booth|ana@acme.io", "ana@acme.io", [1, 3, 4]],
+      ["Booth|ana@example.com", "ana@example.com", [1, 3, 4]],
     ]);
   });
 });
@@ -74,6 +74,18 @@ describe("keepRow", () => {
     expect(next.tabs.Session).toHaveLength(1);
     expect(pendingDuplicates(next)).toEqual([]);
     expect(next.tabs.Booth.flatMap((r) => r.issues)).toEqual([]);
+  });
+
+  it("leaves the model it was given as it was, so undo brings all three rows back, still flagged", () => {
+    const m = load();
+    const before = JSON.stringify(m);
+    const [group] = pendingDuplicates(m);
+    keepRow(m, group.key, group.rows[0].id, ref, config);
+    // Undo puts back the model from before the step; nothing in it may have changed.
+    expect(JSON.stringify(m)).toBe(before);
+    expect(m.tabs.Booth.map((r) => r.data.company)).toEqual(["ACME", "B", "Acme Ltd", "Acme"]);
+    expect(pendingDuplicates(m).map((g) => g.rows.map((r) => r.number))).toEqual([[1, 3, 4]]);
+    expect(m.tabs.Booth.filter((r) => r.issues.some((i) => i.code === "duplicate"))).toHaveLength(3);
   });
 
   it("changes nothing for a row outside the group", () => {

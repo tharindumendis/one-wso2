@@ -15,7 +15,7 @@
 // under the License.
 
 import { describe, expect, it, vi } from "vitest";
-import { reloadOnStaleChunk } from "./staleChunkReload";
+import { holdStaleChunkReload, reloadOnStaleChunk } from "./staleChunkReload";
 
 function fakeWindow(storage: Storage | null = sessionStorage) {
   const target = new EventTarget();
@@ -28,7 +28,8 @@ function fakeWindow(storage: Storage | null = sessionStorage) {
     },
     location: { reload },
   };
-  const fail = () => target.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+  // dispatchEvent answers false when a listener cancelled the event.
+  const fail = () => !target.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
   return { win, reload, fail };
 }
 
@@ -37,7 +38,8 @@ describe("reloadOnStaleChunk", () => {
     sessionStorage.clear();
     const { win, reload, fail } = fakeWindow();
     reloadOnStaleChunk(win, () => 100_000);
-    fail();
+    // Cancelled, so the error doesn't flash before the page goes.
+    expect(fail()).toBe(true);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -48,7 +50,8 @@ describe("reloadOnStaleChunk", () => {
     reloadOnStaleChunk(win, () => t);
     fail();
     t += 5_000;
-    fail();
+    // Not cancelled: the error shows.
+    expect(fail()).toBe(false);
     expect(reload).toHaveBeenCalledTimes(1);
     t += 10_000;
     fail();
@@ -58,7 +61,20 @@ describe("reloadOnStaleChunk", () => {
   it("doesn't reload when session storage is unavailable", () => {
     const { win, reload, fail } = fakeWindow(null);
     reloadOnStaleChunk(win, () => 100_000);
-    fail();
+    expect(fail()).toBe(false);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("doesn't reload while a page holds edits a reload would lose", () => {
+    sessionStorage.clear();
+    const { win, reload, fail } = fakeWindow();
+    reloadOnStaleChunk(win, () => 100_000);
+    const release = holdStaleChunkReload();
+    expect(fail()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    release();
+    release(); // twice is once
+    fail();
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

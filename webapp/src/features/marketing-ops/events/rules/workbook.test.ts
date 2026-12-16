@@ -48,23 +48,23 @@ describe("parseWorkbook — repeated rows", () => {
       await file({
         Booth: [
           ["Email", "Company"],
-          ["ana@acme.io", "ACME"],
-          ["ana@acme.io", "ACME"],
-          [" ana@acme.io ", "ACME"], // the same once trimmed
-          ["ana@acme.io", "Acme Ltd"], // differs: kept
+          ["ana@example.com", "ACME"],
+          ["ana@example.com", "ACME"],
+          [" ana@example.com ", "ACME"], // the same once trimmed
+          ["ana@example.com", "Acme Ltd"], // differs: kept
         ],
         // Another tab is another lead type: the same person there is kept.
         Session: [
           ["Email", "Company"],
-          ["ana@acme.io", "ACME"],
+          ["ana@example.com", "ACME"],
         ],
       }),
       config,
     );
     const booth = parsed.tabs.find((t) => t.tab === "Booth")!;
     expect(booth.rows).toEqual([
-      { email: "ana@acme.io", company: "ACME" },
-      { email: "ana@acme.io", company: "Acme Ltd" },
+      { email: "ana@example.com", company: "ACME" },
+      { email: "ana@example.com", company: "Acme Ltd" },
     ]);
     expect(booth.repeatsRemoved).toBe(2);
     expect(parsed.tabs.find((t) => t.tab === "Session")!.rows).toHaveLength(1);
