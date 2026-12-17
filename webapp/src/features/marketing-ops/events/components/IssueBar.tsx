@@ -16,7 +16,7 @@
 
 import type { MouseEvent, ReactNode } from "react";
 import { Box, Tooltip, Typography } from "@wso2/oxygen-ui";
-import { Check, Languages, ListChecks, X } from "@wso2/oxygen-ui-icons-react";
+import { Check, Languages, ListChecks, TriangleAlert, X } from "@wso2/oxygen-ui-icons-react";
 import { tint, useToneColors } from "./eventsStyles";
 import type { FieldIssues } from "../lib/issueGroups";
 import { TITLE_FIELD } from "../rules/titles";
@@ -68,6 +68,26 @@ export default function IssueBar({
 }) {
   const tones = useToneColors();
 
+  /** Which of a field's problems open a dialog, behind a Review button. */
+  const reviewsOf = (g: FieldIssues) => ({
+    // Job-title translations are the one suggestion we don't take in bulk — a column of
+    // them accepted unread — so they open a dialog that goes through each distinct title
+    // (TitleDialog). Any other suggestion on the column (a pick-list spelling, say) keeps
+    // accept-all and reject-all.
+    titles: g.field === TITLE_FIELD && !!onReviewTitles && g.translations.length > 0,
+    // Values not on a multi-select list have no one suggestion to take in bulk; the
+    // dialog goes through each distinct one (ValueDialog).
+    values: !!onReviewValues && !!reviewValues?.includes(g.field),
+    // A state the model guessed is answered one at a time too (StateDialog); a spelling
+    // fix from Salesforce's own list still goes in bulk.
+    states: !!onReviewStates && g.states.length > 0,
+    // Rows sharing an email: which one to keep is a person's call (DuplicateDialog).
+    duplicates: !!onReviewDuplicates && g.duplicates.length > 0,
+  });
+  // A Review button is easy to miss among the fields, and what it holds is only settled
+  // through it: the hint says so, in the warning colour.
+  const anyReview = editable && groups.some((g) => Object.values(reviewsOf(g)).some(Boolean));
+
   if (!groups.length) {
     return (
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
@@ -86,21 +106,30 @@ export default function IssueBar({
       <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: "text.secondary", flexShrink: 0 }}>
         Needs attention
       </Typography>
+      {anyReview && (
+        <Box
+          role="status"
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 0.5,
+            height: 22,
+            px: 0.9,
+            borderRadius: 0.75,
+            bgcolor: (t) => tint(t.palette.warning.main, 0.18),
+            color: (t) => (t.palette.mode === "dark" ? t.palette.warning.light : t.palette.warning.dark),
+            flexShrink: 0,
+          }}
+        >
+          <TriangleAlert size={12} />
+          <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: "inherit" }}>
+            Click Review to resolve
+          </Typography>
+        </Box>
+      )}
 
       {groups.map((g) => {
-        // Job-title translations are the one suggestion we don't take in bulk — a column
-        // of them accepted unread — so they open a dialog that goes through each distinct
-        // title (TitleDialog). Any other suggestion on the column (a pick-list spelling,
-        // say) keeps accept-all and reject-all.
-        const titles = g.field === TITLE_FIELD && !!onReviewTitles && g.translations.length > 0;
-        // Values not on a multi-select list have no one suggestion to take in bulk; the
-        // dialog goes through each distinct one (ValueDialog).
-        const values = !!onReviewValues && !!reviewValues?.includes(g.field);
-        // A state the model guessed is answered one at a time too (StateDialog); a
-        // spelling fix from Salesforce's own list still goes in bulk.
-        const states = !!onReviewStates && g.states.length > 0;
-        // Rows sharing an email: which one to keep is a person's call (DuplicateDialog).
-        const duplicates = !!onReviewDuplicates && g.duplicates.length > 0;
+        const { titles, values, states, duplicates } = reviewsOf(g);
         const oneByOne = [...(titles ? g.translations : []), ...(states ? g.aiStates : [])];
         const inBulk = g.suggested.filter((c) => !oneByOne.some((t) => t.row_id === c.row_id));
         const canFix = inBulk.length > 0;

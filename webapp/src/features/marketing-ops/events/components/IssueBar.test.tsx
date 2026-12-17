@@ -147,3 +147,39 @@ describe("IssueBar on Email", () => {
     expect(props.onReviewDuplicates).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("IssueBar's Review hint", () => {
+  const hint = () => screen.queryByRole("status");
+
+  it("says to click Review when any field has a Review button", () => {
+    renderBar({ suggested: [cell("r1")], translations: [cell("r1")] });
+    expect(hint()?.textContent).toBe("Click Review to resolve");
+  });
+
+  it("isn't shown when no field has a Review button", () => {
+    renderBar({ suggested: [cell("r1")] });
+    expect(hint()).toBeNull();
+  });
+
+  it("isn't shown on a list that can't be edited", () => {
+    render(
+      <IssueBar
+        groups={[
+          {
+            field: "job_title",
+            label: "Job Title",
+            ...NONE,
+            suggested: [cell("r1")],
+            translations: [cell("r1")],
+            blocked: 0,
+          },
+        ]}
+        editable={false}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onReviewTitles={vi.fn()}
+      />,
+    );
+    expect(hint()).toBeNull();
+  });
+});
