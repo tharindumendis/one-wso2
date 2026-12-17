@@ -70,4 +70,20 @@ describe("parseWorkbook — repeated rows", () => {
     expect(parsed.tabs.find((t) => t.tab === "Session")!.rows).toHaveLength(1);
     expect(parsed.totalRows).toBe(3);
   });
+
+  it("finds a repeat when two headings for one field fill it in different rows", async () => {
+    const parsed = await parseWorkbook(
+      await file({
+        Booth: [
+          ["Email", "Company", "EMAIL"],
+          ["ana@example.com", "ACME", ""],
+          ["", "ACME", "ana@example.com"],
+        ],
+      }),
+      config,
+    );
+    const booth = parsed.tabs.find((t) => t.tab === "Booth")!;
+    expect(booth.rows).toHaveLength(1);
+    expect(booth.repeatsRemoved).toBe(1);
+  });
 });

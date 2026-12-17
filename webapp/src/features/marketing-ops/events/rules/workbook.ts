@@ -334,8 +334,9 @@ function parseTab(tab: Tab, table: string[][], headerRow: number,
     // The whole point: furniture is not a lead.
     if (IDENTITY_FIELDS.some(f => row[f])) {
       // Only an exact repeat: a row differing in any cell is still the person's to judge
-      // (the grid flags a repeated email).
-      const key = JSON.stringify(Object.entries(row))
+      // (the grid flags a repeated email). Sorted by field, so two headings for one field
+      // filling it in a different order still compare equal.
+      const key = JSON.stringify(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       if (seen.has(key)) repeatsRemoved++
       else {
         seen.add(key)
