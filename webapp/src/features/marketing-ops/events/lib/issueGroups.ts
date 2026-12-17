@@ -76,7 +76,8 @@ export function issuesByField(
       } else blocked++;
     }
     if (suggested.length || blocked) {
-      out.push({ field, label: labelOf(config, tab, field), suggested, translations, states, aiStates, duplicates, blocked });
+      const label = labelOf(config, tab, field);
+      out.push({ field, label, suggested, translations, states, aiStates, duplicates, blocked });
     }
   }
   return out;

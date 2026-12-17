@@ -94,4 +94,19 @@ describe("DuplicateDialog", () => {
     await user.click(screen.getByRole("button", { name: "Skip for now" }));
     expect(screen.getByText("ana@example.com", { selector: "p" })).toBeTruthy();
   });
+
+  it("starts afresh when the workspace closes it: no skip order, no count from before", async () => {
+    const user = userEvent.setup();
+    const { props, rerender } = renderDialog([ANA, LUD]);
+    await user.click(screen.getByRole("radio", { name: "Keep row 2" }));
+    await user.click(screen.getByRole("button", { name: "Keep row 2" }));
+    rerender(<DuplicateDialog {...props} pending={[LUD]} />);
+    // A new upload closes it, not the person.
+    rerender(<DuplicateDialog {...props} pending={[LUD]} open={false} />);
+    rerender(<DuplicateDialog {...props} pending={[LUD]} />);
+    await user.click(screen.getByRole("radio", { name: "Keep row 4" }));
+    await user.click(screen.getByRole("button", { name: "Keep row 4" }));
+    rerender(<DuplicateDialog {...props} pending={[]} />);
+    expect(screen.getByText("Done — 1 email settled. No email is on two rows.")).toBeTruthy();
+  });
 });

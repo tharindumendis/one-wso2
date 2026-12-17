@@ -36,9 +36,9 @@ import { primaryBtn, quietBtn } from "./eventsStyles";
 //
 // The rows are shown side by side, cell by cell, with the cells that differ marked, so
 // the one to keep can be chosen by looking rather than by hunting through the grid.
-// Keeping one removes the others (one undo step). Rows that are the same in every cell
-// never get here: they are left out on upload.
+// Keeping one removes the others (one undo step).
 
+/** Goes through the emails on more than one row, one at a time, and keeps the row picked. */
 export default function DuplicateDialog({
   open,
   pending,
@@ -46,13 +46,16 @@ export default function DuplicateDialog({
   onKeep,
   onClose,
 }: {
+  /** Shown while true; closing it from outside starts the next opening afresh. */
   open: boolean;
   /** What is still unanswered, live — a settled email drops out, which is how the
    *  dialog moves on. */
   pending: DuplicateGroup[];
   /** A tab's columns, in the grid's order, with their headings. */
   columnsOf: (tab: string) => { field: string; label: string }[];
+  /** Keep `rowId` and remove the group's other rows; `key` is the group's. */
   onKeep: (key: string, rowId: string) => void;
+  /** The person closed the dialog. */
   onClose: () => void;
 }) {
   // Skipping moves past an email without answering it; it comes round again at the end.
@@ -61,6 +64,17 @@ export default function DuplicateDialog({
   const [pick, setPick] = useState<{ key: string; rowId: string } | null>(null);
   // Counted against the live list, so one undone while the dialog is open isn't counted.
   const [keptKeys, setKeptKeys] = useState<string[]>([]);
+  // However it closes (the X, Done, or the workspace on a new upload), the next opening
+  // starts afresh: no skip order and no count from the list before.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) {
+      setSkipped([]);
+      setPick(null);
+      setKeptKeys([]);
+    }
+  }
 
   if (!open) return null;
 
@@ -70,7 +84,8 @@ export default function DuplicateDialog({
   ];
   const current = order[0];
   const kept = keptKeys.filter((k) => !pending.some((p) => p.key === k)).length;
-  const picked = pick && current && pick.key === current.key ? current.rows.find((r) => r.id === pick.rowId) : undefined;
+  const picked =
+    pick && current && pick.key === current.key ? current.rows.find((r) => r.id === pick.rowId) : undefined;
 
   const keep = () => {
     if (!current || !picked) return;
@@ -84,12 +99,6 @@ export default function DuplicateDialog({
     setSkipped((s) => [...s.filter((k) => k !== current.key), current.key]);
     setPick(null);
   };
-  const close = () => {
-    setSkipped([]);
-    setPick(null);
-    setKeptKeys([]);
-    onClose();
-  };
 
   // Only columns any of the rows has a value in.
   const columns = current
@@ -99,13 +108,13 @@ export default function DuplicateDialog({
     current ? new Set(current.rows.map((r) => (r.data[field] ?? "").trim())).size > 1 : false;
 
   return (
-    <Dialog open onClose={close} maxWidth="md" fullWidth>
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle sx={{ fontSize: 16, fontWeight: 800, display: "flex", alignItems: "center", gap: 1 }}>
         Same email on more than one row
         <Tooltip title="Close — anything not answered stays flagged" arrow>
           <IconButton
             size="small"
-            onClick={close}
+            onClick={onClose}
             aria-label="Close"
             sx={{ ml: "auto", mr: -1, color: "text.secondary", "&:hover": { color: "text.primary" } }}
           >
@@ -145,7 +154,14 @@ export default function DuplicateDialog({
                   borderCollapse: "collapse",
                   width: "100%",
                   fontSize: 13,
-                  "& th, & td": { px: 1.25, py: 0.75, borderBottom: 1, borderColor: "divider", textAlign: "left", verticalAlign: "top" },
+                  "& th, & td": {
+                    px: 1.25,
+                    py: 0.75,
+                    borderBottom: 1,
+                    borderColor: "divider",
+                    textAlign: "left",
+                    verticalAlign: "top",
+                  },
                   "& tr:last-of-type td, & tr:last-of-type th": { borderBottom: 0 },
                 }}
               >
@@ -160,7 +176,13 @@ export default function DuplicateDialog({
                       >
                         <Box
                           component="label"
-                          sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, cursor: "pointer", fontWeight: 700 }}
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 0.5,
+                            cursor: "pointer",
+                            fontWeight: 700,
+                          }}
                         >
                           <Radio
                             size="small"
@@ -180,7 +202,10 @@ export default function DuplicateDialog({
                     const diff = differs(c.field);
                     return (
                       <tr key={c.field}>
-                        <Box component="th" sx={{ ...LABEL_SX, mb: 0, fontSize: 10, color: diff ? "warning.main" : "text.disabled" }}>
+                        <Box
+                          component="th"
+                          sx={{ ...LABEL_SX, mb: 0, fontSize: 10, color: diff ? "warning.main" : "text.disabled" }}
+                        >
                           {c.label}
                         </Box>
                         {current.rows.map((r) => (
@@ -208,7 +233,7 @@ export default function DuplicateDialog({
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2, gap: 1, flexWrap: "wrap" }}>
         {!current ? (
-          <Button variant="contained" sx={primaryBtn} onClick={close}>
+          <Button variant="contained" sx={primaryBtn} onClick={onClose}>
             Close
           </Button>
         ) : (

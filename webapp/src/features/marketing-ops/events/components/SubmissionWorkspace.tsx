@@ -855,8 +855,7 @@ function Workspace({
   );
   const statesLeft = useMemo(() => (model ? pendingStates(model) : []), [model]);
 
-  /** One email settled: the row kept, the others removed — one undo step. (Picking a new
-   *  workbook closes the dialog: the new file replaces the list and the undo history.) */
+  /** One email settled: the row kept, the others removed — one undo step. */
   const onKeepRow = useCallback(
     (key: string, rowId: string) => {
       if (!model) return;

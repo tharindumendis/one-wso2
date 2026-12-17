@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Box, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { Check, Languages, ListChecks, X } from "@wso2/oxygen-ui-icons-react";
 import { tint, useToneColors } from "./eventsStyles";
@@ -176,82 +176,40 @@ export default function IssueBar({
                 most-used action on this screen. Divided from the label so it's obvious
                 these act on THIS field and aren't two more things to read. */}
             {editable && titles && (
-              <>
-                <Box sx={{ width: "1px", bgcolor: tint(colour, 0.25), flexShrink: 0 }} />
-                <Tooltip title="Go through each title: use the English, or write your own" arrow>
-                  <Box
-                    component="button"
-                    type="button"
-                    // Opened on click, so Enter and Space open it too; mouse-down only keeps
-                    // the grid's focus where it was.
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => onReviewTitles?.()}
-                    sx={{ ...action, width: "auto", px: 0.9, gap: 0.5, color: tones.accepted, fontFamily: "inherit" }}
-                  >
-                    <Languages size={12} />
-                    <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: "inherit" }}>
-                      Review
-                    </Typography>
-                  </Box>
-                </Tooltip>
-              </>
+              <ReviewAction
+                tooltip="Go through each title: use the English, or write your own"
+                icon={<Languages size={12} />}
+                divider={tint(colour, 0.25)}
+                colour={tones.accepted}
+                onClick={() => onReviewTitles?.()}
+              />
             )}
             {editable && values && (
-              <>
-                <Box sx={{ width: "1px", bgcolor: tint(colour, 0.25), flexShrink: 0 }} />
-                <Tooltip title="Go through each value not on the list: pick what it means, or remove it" arrow>
-                  <Box
-                    component="button"
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => onReviewValues?.(g.field)}
-                    sx={{ ...action, width: "auto", px: 0.9, gap: 0.5, color: tones.accepted, fontFamily: "inherit" }}
-                  >
-                    <ListChecks size={12} />
-                    <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: "inherit" }}>
-                      Review
-                    </Typography>
-                  </Box>
-                </Tooltip>
-              </>
+              <ReviewAction
+                tooltip="Go through each value not on the list: pick what it means, or remove it"
+                icon={<ListChecks size={12} />}
+                divider={tint(colour, 0.25)}
+                colour={tones.accepted}
+                onClick={() => onReviewValues?.(g.field)}
+              />
             )}
             {editable && states && (
-              <>
-                <Box sx={{ width: "1px", bgcolor: tint(colour, 0.25), flexShrink: 0 }} />
-                <Tooltip title="Go through each state: use the suggestion, or pick one" arrow>
-                  <Box
-                    component="button"
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => onReviewStates?.()}
-                    sx={{ ...action, width: "auto", px: 0.9, gap: 0.5, color: tones.accepted, fontFamily: "inherit" }}
-                  >
-                    <ListChecks size={12} />
-                    <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: "inherit" }}>
-                      Review
-                    </Typography>
-                  </Box>
-                </Tooltip>
-              </>
+              <ReviewAction
+                tooltip="Go through each state: use the suggestion, or pick one"
+                icon={<ListChecks size={12} />}
+                divider={tint(colour, 0.25)}
+                colour={tones.accepted}
+                onClick={() => onReviewStates?.()}
+              />
             )}
             {editable && duplicates && (
-              <>
-                <Box sx={{ width: "1px", bgcolor: tint(colour, 0.25), flexShrink: 0 }} />
-                <Tooltip title="Go through each repeated email: pick the row to keep" arrow>
-                  <Box
-                    component="button"
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => onReviewDuplicates?.()}
-                    sx={{ ...action, width: "auto", px: 0.9, gap: 0.5, color: tones.accepted, fontFamily: "inherit" }}
-                  >
-                    <ListChecks size={12} />
-                    <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: "inherit" }}>
-                      Review
-                    </Typography>
-                  </Box>
-                </Tooltip>
-              </>
+              <ReviewAction
+                tooltip="Go through each repeated email: pick the row to keep"
+                icon={<ListChecks size={12} />}
+                divider={tint(colour, 0.25)}
+                colour={tones.accepted}
+                onClick={() => onReviewDuplicates?.()}
+              />
             )}
             {editable && canFix && (
               <>
@@ -285,6 +243,45 @@ export default function IssueBar({
         );
       })}
     </Box>
+  );
+}
+
+/** A field's Review button, which opens its dialog, behind a divider. */
+function ReviewAction({
+  tooltip,
+  icon,
+  divider,
+  colour,
+  onClick,
+}: {
+  /** What going through them means for this field. */
+  tooltip: string;
+  icon: ReactNode;
+  /** The divider's colour, from the field's tone. */
+  divider: string;
+  colour: string;
+  onClick: () => void;
+}) {
+  return (
+    <>
+      <Box sx={{ width: "1px", bgcolor: divider, flexShrink: 0 }} />
+      <Tooltip title={tooltip} arrow>
+        <Box
+          component="button"
+          type="button"
+          // Opened on click, so Enter and Space open it too; mouse-down only keeps the
+          // grid's focus where it was.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onClick}
+          sx={{ ...action, width: "auto", px: 0.9, gap: 0.5, color: colour, fontFamily: "inherit" }}
+        >
+          {icon}
+          <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: "inherit" }}>
+            Review
+          </Typography>
+        </Box>
+      </Tooltip>
+    </>
   );
 }
 

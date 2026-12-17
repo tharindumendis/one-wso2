@@ -538,6 +538,7 @@ export function answerState(model: Model, key: string, state: string,
 export interface DuplicateGroup {
   /** The tab and the email, lower-cased. */
   key: string
+  /** The lead type (member status) the rows are on. */
   tab: Tab
   /** As the first of the rows has it. */
   email: string
