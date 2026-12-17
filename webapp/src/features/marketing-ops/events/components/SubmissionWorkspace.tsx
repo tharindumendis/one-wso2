@@ -151,6 +151,7 @@ import { leadOwnersProblems, normaliseOwners, type LeadOwnerShare } from "../lib
 import { eventDateProblem } from "../lib/eventDate";
 import { EVENTS_LOADING, LEAVE_MS, primaryBtn, quietBtn, tint, useToneColors } from "./eventsStyles";
 import { useWarnBeforeUnload } from "../lib/useWarnBeforeUnload";
+import { holdStaleChunkReload } from "../../../../utils/staleChunkReload";
 
 // One submission, from the RMM's side.
 //
@@ -299,6 +300,8 @@ function Workspace({
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   // Edits not yet saved, or a save on its way: a reload or a closed tab would lose them.
   useWarnBeforeUnload(saveState === "saving");
+  /** The last save failed: the edits on screen are the only copy until one goes through. */
+  const [saveFailed, setSaveFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [problems, setProblems] = useState<Problem[] | null>(null);
   /** Whether every problem automatic review raised is one an admin may overrule. */
@@ -360,6 +363,11 @@ function Workspace({
   /** Undo/redo. Snapshots of the whole list — see `apply`. */
   const [past, setPast] = useState<Model[]>([]);
   const [future, setFuture] = useState<Model[]>([]);
+  // A reload after a deploy keeps only what the server stored. While undo or redo holds
+  // something, or the last save failed, the page is the only copy: a missing chunk then
+  // shows its error instead of reloading.
+  const onlyCopy = past.length > 0 || future.length > 0 || saveState === "saving" || saveFailed;
+  useEffect(() => (onlyCopy ? holdStaleChunkReload() : undefined), [onlyCopy]);
   const [confirming, setConfirming] = useState<"reupload" | "withdraw" | null>(null);
   const [deleting, setDeleting] = useState<{ rowId: string; label: string } | null>(null);
   /** Rows ticked for a bulk edit, and the open fill dialog. */
@@ -513,8 +521,10 @@ function Workspace({
             templateVersion: version,
           });
           setSaveState("saved");
+          setSaveFailed(false);
         } catch (e) {
           setSaveState("idle");
+          setSaveFailed(true);
           setError(`${describeError(e)} Your changes are still here.`);
         }
       }, SAVE_DEBOUNCE_MS);
@@ -746,6 +756,8 @@ function Workspace({
   // ---- upload --------------------------------------------------------------------
   async function upload(file: File) {
     setUploading(true);
+    // A row kept from this list would be lost with it; review again once the file is read.
+    setReviewingDuplicates(false);
     setError(null);
     setProblems(null);
     try {
@@ -1035,8 +1047,10 @@ function Workspace({
     try {
       await save.mutateAsync({ id, payload: toPayload(model), rowCount: totalRows(model) });
       setSaveState("saved");
+      setSaveFailed(false);
     } catch (e) {
       setSaveState("idle");
+      setSaveFailed(true);
       throw e;
     }
   }
@@ -1746,7 +1760,7 @@ function Workspace({
       />
 
       <DuplicateDialog
-        open={reviewingDuplicates && !uploading}
+        open={reviewingDuplicates}
         pending={duplicatesLeft}
         columnsOf={columnsOf}
         onKeep={onKeepRow}
