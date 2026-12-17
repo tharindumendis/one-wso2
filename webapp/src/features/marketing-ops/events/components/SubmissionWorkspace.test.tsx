@@ -78,10 +78,6 @@ vi.mock("../rules/workbook", async (importOriginal) => ({
     }),
 }));
 
-const release = vi.fn();
-const hold = vi.fn(() => release);
-vi.mock("../../../../utils/staleChunkReload", () => ({ holdStaleChunkReload: () => hold() }));
-
 import SubmissionWorkspace from "./SubmissionWorkspace";
 
 afterEach(() => vi.clearAllMocks());
@@ -91,17 +87,32 @@ const REVIEW = { name: /repeated email/ };
 const reviewButton = () => screen.queryByRole("button", REVIEW);
 const dialogTitle = () => screen.queryByText("Same email on more than one row");
 
+/** A one-tab workbook as read, with `repeats` rows left out as repeats. */
+function parsed(rows: Record<string, string>[], repeats: number): ParsedWorkbook {
+  return {
+    tabs: [
+      { tab: "Booth", rows, undefinedHeaders: [], missingHeaders: [], scaffoldingSkipped: 0, repeatsRemoved: repeats },
+    ],
+    skipped: [],
+    totalRows: rows.length,
+  };
+}
+
+function renderWorkspace() {
+  render(
+    <MemoryRouter>
+      <SubmissionWorkspace id="s1" onBack={() => {}} />
+    </MemoryRouter>,
+  );
+}
+
 function pickFile() {
   const input = document.querySelector('input[type="file"]') as HTMLInputElement;
   fireEvent.change(input, { target: { files: [new File(["x"], "scan.xlsx")] } });
 }
 
 async function openReview() {
-  render(
-    <MemoryRouter>
-      <SubmissionWorkspace id="s1" onBack={() => {}} />
-    </MemoryRouter>,
-  );
+  renderWorkspace();
   fireEvent.click(await screen.findByRole("button", REVIEW));
   expect(dialogTitle()).toBeTruthy();
 }
@@ -113,23 +124,15 @@ describe("duplicate review while a workbook is read", () => {
     await waitFor(() => expect(dialogTitle()).toBeNull());
     expect(reviewButton()).toBeNull();
 
-    reading.resolve({
-      tabs: [
-        {
-          tab: "Booth",
-          rows: [
-            { email: "bo@example.com", company: "Example" },
-            { email: "bo@example.com", company: "Example GmbH" },
-          ],
-          undefinedHeaders: [],
-          missingHeaders: [],
-          scaffoldingSkipped: 0,
-          repeatsRemoved: 0,
-        },
-      ],
-      skipped: [],
-      totalRows: 2,
-    });
+    reading.resolve(
+      parsed(
+        [
+          { email: "bo@example.com", company: "Example" },
+          { email: "bo@example.com", company: "Example GmbH" },
+        ],
+        0,
+      ),
+    );
     fireEvent.click(await screen.findByRole("button", REVIEW));
     expect(await screen.findByText("bo@example.com", { selector: "p" })).toBeTruthy();
   });
@@ -146,13 +149,16 @@ describe("duplicate review while a workbook is read", () => {
   });
 });
 
-describe("the reload after a deploy", () => {
-  it("waits once a kept row is only in the undo history", async () => {
-    await openReview();
-    expect(hold).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("radio", { name: "Keep row 2" }));
-    fireEvent.click(screen.getByRole("button", { name: "Keep row 2" }));
-    await waitFor(() => expect(hold).toHaveBeenCalled());
-    expect(release).not.toHaveBeenCalled();
+describe("the upload summary", () => {
+  it("says how many repeated rows were left out, and on which tab", async () => {
+    renderWorkspace();
+    await screen.findByRole("button", REVIEW);
+    pickFile();
+    reading.resolve(parsed([{ email: "bo@example.com", company: "Example" }], 2));
+    expect(await screen.findByText("2 repeated rows")).toBeTruthy();
+    expect(screen.getByText(/removed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(await screen.findByText("Repeated rows")).toBeTruthy();
+    expect(screen.getByText(/— 2 rows/).closest("p")?.textContent).toBe("Booth — 2 rows");
   });
 });

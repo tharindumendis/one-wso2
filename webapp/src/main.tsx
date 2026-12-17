@@ -17,9 +17,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import AppWithConfig from "./AppWithConfig";
-import { reloadOnStaleChunk } from "./utils/staleChunkReload";
-
-reloadOnStaleChunk();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
