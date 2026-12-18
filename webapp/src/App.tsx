@@ -150,6 +150,8 @@ import EventsSettingsPage from "@features/marketing-ops/admin/pages/EventsSettin
 import EventsNotificationsPage from "@features/marketing-ops/admin/pages/EventsNotificationsPage";
 import MarketingAdminRoute from "@features/marketing-ops/components/MarketingAdminRoute";
 import PostBuilderPage from "@features/marketing-ops/design-studio/pages/PostBuilderPage";
+import EmailBuilderPage from "@features/marketing-ops/design-studio/pages/EmailBuilderPage";
+import AiUsagePage from "@features/marketing-ops/admin/pages/AiUsagePage";
 import MarketingCalendarPage from "@features/marketing-ops/marketing-calendar/pages/MarketingCalendarPage";
 import { marketingCalendarViewRoutes } from "@features/marketing-ops/marketing-calendar/routes";
 import {
@@ -1071,6 +1073,9 @@ export default function App() {
             <Route path="pardot" element={<EmailWorkbenchSettingsPage />} />
             <Route path="events" element={<EventsSettingsPage />} />
             <Route path="events-notifications" element={<EventsNotificationsPage />} />
+            {/* AI Usage — every Claude call by person and tool. Held back by the
+                `emailBuilder` preview flag. */}
+            {isPreviewEnabled("emailBuilder") && <Route path="ai-usage" element={<AiUsagePage />} />}
           </Route>
           {/* Events → Lead Import. Held back by the `eventsLeadImport` preview flag. */}
           {isPreviewEnabled("eventsLeadImport") && (
@@ -1096,6 +1101,11 @@ export default function App() {
             path="marketing-ops/design-studio/post-builder"
             element={<PostBuilderPage />}
           />
+          {/* Design Studio → Email Builder — Choreo Labs emails on a canvas, with the
+              shared AI chat. Held back by the `emailBuilder` preview flag. */}
+          {isPreviewEnabled("emailBuilder") && (
+            <Route path="marketing-ops/design-studio/email-builder" element={<EmailBuilderPage />} />
+          )}
           {/* Marketing Calendar — a read-only month of what the marketing team plans in
               GitHub, one tab per view (All, Events, Content, Social, Email) under a
               shared layout. Held back by the `marketingCalendar` preview flag. */}

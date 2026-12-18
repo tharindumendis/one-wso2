@@ -1045,6 +1045,17 @@ export const marketingOpsServiceUrls = {
     `${marketingOpsBackendUrl}/api/design-studio/background-images/${encodeURIComponent(id)}/thumbnail`,
   designStudioBackgroundImageFile: (id: string) =>
     `${marketingOpsBackendUrl}/api/design-studio/background-images/${encodeURIComponent(id)}/image`,
+  // Design Studio → Email Builder: team templates, header/footer pairs and the AI
+  // chat (server-sent events; sessions are the caller's stored threads).
+  emailBuilderChat: `${marketingOpsBackendUrl}/api/design-studio/email-builder/chat`,
+  emailBuilderTemplates: `${marketingOpsBackendUrl}/api/design-studio/email-builder/templates`,
+  emailBuilderTemplate: (id: string) =>
+    `${marketingOpsBackendUrl}/api/design-studio/email-builder/templates/${encodeURIComponent(id)}`,
+  emailBuilderPairs: `${marketingOpsBackendUrl}/api/design-studio/email-builder/header-footers`,
+  emailBuilderPair: (id: string) =>
+    `${marketingOpsBackendUrl}/api/design-studio/email-builder/header-footers/${encodeURIComponent(id)}`,
+  // Platform: every Claude call any Marketing Ops tool makes (admin only).
+  aiUsage: `${marketingOpsBackendUrl}/api/ai-usage`,
 
   // ---- email workbench -------------------------------------------------------
   //
