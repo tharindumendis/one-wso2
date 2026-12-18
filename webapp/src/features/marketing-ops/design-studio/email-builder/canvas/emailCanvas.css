@@ -33,6 +33,11 @@
 .eb-canvas .\!w-16 { width:4rem!important; }
 .eb-canvas .-ml-3 { margin-left:-0.75rem; }
 .eb-canvas .-mt-3 { margin-top:-0.75rem; }
+/* The canvas root carries its own utility classes (`eb-canvas relative mx-auto`);
+   the scoped rules below only reach its children. Popovers and the drop line are
+   positioned against this root, and the mobile view is centred by it. */
+.eb-canvas.relative { position:relative; }
+.eb-canvas.mx-auto { margin-left:auto; margin-right:auto; }
 .eb-canvas .-translate-x-1\/2 { --tw-tx:-50%;translate:var(--tw-tx,0) var(--tw-ty,0); }
 .eb-canvas .-translate-y-full { --tw-ty:-100%;translate:var(--tw-tx,0) var(--tw-ty,0); }
 .eb-canvas .\[writing-mode\:vertical-rl\] { writing-mode:vertical-rl; }
