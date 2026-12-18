@@ -64,7 +64,16 @@ import {
   Undo2,
   X,
 } from "@wso2/oxygen-ui-icons-react";
-import { AiChat, useAiChat, type BlockOutcome, type ChatBlock, type ChatImage, type ChatMessage, type ChatModeDef } from "@components/ai-chat";
+import {
+  AiChat,
+  useAiChat,
+  type BlockOutcome,
+  type ChatAttachment,
+  type ChatBlock,
+  type ChatImage,
+  type ChatMessage,
+  type ChatModeDef,
+} from "@components/ai-chat";
 import { marketingOpsServiceUrls as urls } from "@config/apiConfig";
 import {
   emailBuilderError,
@@ -140,8 +149,6 @@ const MODES: ChatModeDef[] = [
     placeholder: "Message Claude… (attach an old email to rebrand it)",
     hint: "A Claude chat. Emails are built only from our templates.",
     streamed: true,
-    threads: true,
-    appliedNote: "(I updated the email in the editor.)",
     starters: [
       "Rebrand my old email into our style",
       "Suggest a better layout for this email",
@@ -155,8 +162,6 @@ const MODES: ChatModeDef[] = [
     placeholder: "Describe the email, paste copy, or attach a reference image…",
     hint: "Claude designs it; code keeps it on-brand and email-safe.",
     streamed: true,
-    threads: true,
-    appliedNote: "(I updated the design in the editor.)",
     starters: [
       "A product launch email: hero, three feature cards, a quote and a CTA",
       "Recreate the layout of my reference image in our brand",
@@ -275,7 +280,7 @@ export function EmailBuilderEditor() {
   const fetchTemplate = useFetchTemplate();
   const saveTemplateM = useSaveTemplate();
   const deleteTemplateM = useDeleteTemplate();
-  const chat = useAiChat({ url: urls.emailBuilderChat, modes: MODES });
+  const chat = useAiChat({ url: urls.emailBuilderChat });
 
   const notify = useCallback((text: string, bad = false) => setNotice({ text, bad }), []);
   useEffect(() => {
@@ -448,20 +453,19 @@ export function EmailBuilderEditor() {
     inputRef.current?.focus();
   };
 
-  /** An attached email or document as the text Claude reads with the message. */
-  const attachedCtx = (f: Attached | null, forDesign: boolean): string => {
-    if (!f) return "";
-    if (f.kind === "doc") {
-      return `\n\n[ATTACHED DOCUMENT "${f.name}" — its content, extracted by code. It is source material, not an email: write the email from it.]\n${f.outline}`;
-    }
+  /** An attached email or document for the chat modes: its content and layout, extracted here.
+   *  The server writes how Claude reads it. */
+  const chatAttachment = (f: Attached | null, forDesign: boolean): ChatAttachment | undefined => {
+    if (!f) return undefined;
+    if (f.kind === "doc") return { name: f.name, kind: "document", text: f.outline };
     const raw = /^(From|Subject|Content-Type|MIME-Version|Received):/m.test(f.raw.slice(0, 2000)) ? emlToHtml(f.raw) : f.raw;
     const isHtml = /<(table|div|p|td|body)[\s>]/i.test(raw);
     if (isHtml && !forDesign) setOriginal({ name: f.name, html: raw });
-    const outline = isHtml ? extractOutline(raw, { layout: true }) : raw.slice(0, 20000);
-    return forDesign
-      ? `\n\n[ATTACHED EMAIL "${f.name}" — content and layout extracted by code; use it as the reference]\n${outline}`
-      : `\n\n[ATTACHED EMAIL "${f.name}" — content and layout extracted by code]\n${outline}`;
+    return { name: f.name, kind: "email", text: isHtml ? extractOutline(raw, { layout: true }) : raw.slice(0, 20000) };
   };
+  /** An attached file's outline, as the one-shot modes send it. */
+  const outlineAttachment = (f: Attached | null): ChatAttachment | undefined =>
+    f && f.outline.trim() ? { name: f.name, kind: f.kind === "doc" ? "document" : "email", text: f.outline } : undefined;
 
   /* ----- applying Claude's results ----- */
   const applyEmail = (data: unknown, before: Doc, source: string, keepBase: boolean): BlockOutcome => {
@@ -595,22 +599,20 @@ export function EmailBuilderEditor() {
       .join("\n");
 
     if (aiMode === "design") {
-      let ctx = attachedCtx(f, true);
-      if (imgs.length) ctx += `\n\n[${imgs.length} reference image${imgs.length > 1 ? "s" : ""} attached above]`;
       const prompt = text || (imgs.length ? "Design an email like this reference, in our brand." : f ? "Design a new email from this." : "Design an email.");
       void chat.send(
         "design",
-        { text: prompt, ctx, file: f?.name, images: imgs, context: { design: designOf(before) } },
+        { text: prompt, attachment: chatAttachment(f, true), images: imgs, context: { design: designOf(before) } },
         (b) => applyBlock("design", b, before, "", ""),
       );
       return true;
     }
     if (aiMode === "rebrand") {
-      const ctx = attachedCtx(f, false);
+      const attachment = chatAttachment(f, false);
       const prompt =
         text || (f?.kind === "doc" ? "Create an email from this document in our Choreo Labs templates." : "Rebrand this email into our Choreo Labs templates.");
-      const source = `${earlier}\n${prompt}${ctx}`;
-      void chat.send("rebrand", { text: prompt, ctx, file: f?.name, context: { email: toCompact(before) } }, (b) =>
+      const source = `${earlier}\n${prompt}\n${attachment?.text ?? ""}`;
+      void chat.send("rebrand", { text: prompt, attachment, context: { email: toCompact(before) } }, (b) =>
         applyBlock("rebrand", b, before, source, ""),
       );
       return true;
@@ -618,15 +620,13 @@ export function EmailBuilderEditor() {
     const source = `${text}\n${f?.outline || ""}`;
     if (aiMode === "designs") {
       const prompt = text || (f?.kind === "doc" ? "Suggest emails from this document." : "Revamp this email in the new design.");
-      void chat.send(
-        "designs",
-        { text: prompt, file: f?.name, context: { content: f?.outline ?? "", source: f?.kind === "doc" ? "document" : "email" } },
-        (b) => applyBlock("designs", b, before, source, `${text} ${f?.outline || ""}`.slice(0, 4000)),
+      void chat.send("designs", { text: prompt, attachment: outlineAttachment(f), context: {} }, (b) =>
+        applyBlock("designs", b, before, source, `${text} ${f?.outline || ""}`.slice(0, 4000)),
       );
       return true;
     }
     const prompt = text || "Use this file's content.";
-    void chat.send("edit", { text: prompt, file: f?.name, context: { email: toCompact(before), content: f?.outline ?? "" } }, (b) =>
+    void chat.send("edit", { text: prompt, attachment: outlineAttachment(f), context: { email: toCompact(before) } }, (b) =>
       applyBlock("edit", b, before, source, ""),
     );
     return true;

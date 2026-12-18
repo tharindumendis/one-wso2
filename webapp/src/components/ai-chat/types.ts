@@ -25,6 +25,7 @@ import type { ReactNode } from "react";
 export type ChatEvent =
   | { type: "start"; mode: string; request_id: string; session_id: string | null }
   | { type: "token"; text: string }
+  | { type: "tool"; name: string; label: string }
   | { type: "block"; kind: string; data: unknown }
   | {
       type: "usage";
@@ -61,13 +62,15 @@ export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
-  /** text Claude also sees with this user message (an attached file's content) */
+  /** the attached file's text, kept here for the tool's own checks (the server sends it to Claude) */
   ctx?: string;
   /** attached file name, shown on the message */
   file?: string;
   /** thumbnails of images sent with this message */
   imgs?: string[];
   streaming?: boolean;
+  /** what Claude is doing while the reply is on its way (a tool's label) */
+  status?: string;
   bad?: boolean;
   applied?: boolean;
   checks?: string;
@@ -93,10 +96,6 @@ export interface ChatModeDef {
   streamed: boolean;
   /** progress text while a one-shot reply is being made */
   busyLabel?: string;
-  /** appended to an applied reply in the history Claude sees next turn */
-  appliedNote?: string;
-  /** the backend keeps this mode's conversations (Recent chats) */
-  threads?: boolean;
 }
 
 export interface ChatImage {
@@ -107,14 +106,22 @@ export interface ChatImage {
   data: string;
 }
 
-/** One message to send, built by the tool from the composer text and its attachments. */
+/** A file the user attached, as text the tool extracted from it. The server words it for Claude. */
+export interface ChatAttachment {
+  name: string;
+  /** one of the kinds the tool's backend profile accepts, e.g. "email" | "document" */
+  kind: string;
+  text: string;
+}
+
+/** One message to send, built by the tool from the composer text and its attachments.
+ *  Only data: the server keeps the conversation and writes the prompt. */
 export interface SendInput {
   /** what the user typed (or a default prompt for an attachment) */
   text: string;
-  ctx?: string;
-  file?: string;
+  attachment?: ChatAttachment;
   images?: ChatImage[];
-  /** the tool's own request data, e.g. the current email */
+  /** the tool's own request data, checked by the server against the mode's schema */
   context: Record<string, unknown>;
 }
 
@@ -130,6 +137,7 @@ export interface ChatSessionSummary {
 export interface StoredTurn {
   at: string;
   prompt: string;
+  attachment?: { name: string; kind: string };
   text: string;
   blocks: { kind: string; data?: unknown; dropped?: boolean }[];
   rating: "up" | "down" | null;

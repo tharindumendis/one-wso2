@@ -120,14 +120,12 @@ function AssistantBubble({
   m,
   mode,
   busyLabel,
-  canRate,
   chat,
   action,
 }: {
   m: ChatMessage;
   mode: string;
   busyLabel?: string;
-  canRate: boolean;
   chat: AiChatState;
   action?: ReactNode;
 }) {
@@ -161,7 +159,7 @@ function AssistantBubble({
         ) : null}
         {m.streaming && (
           <Typography variant="caption" color="text.secondary">
-            {m.text ? "Writing…" : busyLabel || "Thinking…"}
+            {m.status || (m.text ? "Writing…" : busyLabel || "Thinking…")}
           </Typography>
         )}
         {!m.streaming && m.applied && (
@@ -179,10 +177,10 @@ function AssistantBubble({
             {m.checks}
           </Typography>
         )}
-        {!m.streaming && (action || (canRate && m.turn !== undefined)) && (
+        {!m.streaming && (action || m.turn !== undefined) && (
           <Stack direction="row" spacing={0.5} sx={{ mt: 0.5, alignItems: "center" }}>
             {action}
-            {canRate && m.turn !== undefined && (
+            {m.turn !== undefined && (
               <>
                 <Tooltip title="Good answer">
                   <IconButton
@@ -281,13 +279,11 @@ export function AiChat({
           ))}
         </ToggleButtonGroup>
         <Box sx={{ flex: 1 }} />
-        {def.threads && (
-          <Tooltip title="Recent chats">
-            <IconButton size="small" onClick={(e) => openHistory(e.currentTarget)}>
-              <History size={16} />
-            </IconButton>
-          </Tooltip>
-        )}
+        <Tooltip title="Recent chats">
+          <IconButton size="small" onClick={(e) => openHistory(e.currentTarget)}>
+            <History size={16} />
+          </IconButton>
+        </Tooltip>
         <Tooltip title="New chat">
           <span>
             <IconButton size="small" disabled={!messages.length} onClick={() => chat.newChat(mode)}>
@@ -362,7 +358,6 @@ export function AiChat({
               m={m}
               mode={mode}
               busyLabel={def.busyLabel}
-              canRate={!!def.threads}
               chat={chat}
               action={messageAction?.(m)}
             />

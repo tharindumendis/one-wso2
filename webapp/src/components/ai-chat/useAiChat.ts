@@ -18,7 +18,7 @@
 // stop, new chat, stored threads (Recent chats) and ratings. The tool only builds what
 // to send and applies the result blocks (onBlock).
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { authedGet, authedPut, fetchWithReauth } from "@api/http";
 import { useAccessToken } from "@hooks/useAccessToken";
 import { readChatStream } from "./sse";
@@ -26,7 +26,6 @@ import type {
   BlockOutcome,
   ChatBlock,
   ChatMessage,
-  ChatModeDef,
   ChatSession,
   ChatSessionSummary,
   ChatUsageTotal,
@@ -41,7 +40,6 @@ interface Thread {
 export interface UseAiChatOptions {
   /** the chat route, e.g. marketingOpsServiceUrls.emailBuilderChat */
   url: string;
-  modes: ChatModeDef[];
 }
 
 export interface AiChatState {
@@ -78,7 +76,7 @@ async function errorMessage(res: Response): Promise<string> {
   return `Claude could not answer (HTTP ${res.status}). Try again.`;
 }
 
-export function useAiChat({ url, modes }: UseAiChatOptions): AiChatState {
+export function useAiChat({ url }: UseAiChatOptions): AiChatState {
   const getAccessToken = useAccessToken();
   const [threads, setThreads] = useState<Record<string, Thread>>({});
   const threadsRef = useRef(threads);
@@ -86,7 +84,6 @@ export function useAiChat({ url, modes }: UseAiChatOptions): AiChatState {
   const [busy, setBusy] = useState<string | null>(null);
   const [usage, setUsage] = useState<ChatUsageTotal>({ calls: 0, usd: 0 });
   const abortRef = useRef<AbortController | null>(null);
-  const modeDefs = useMemo(() => Object.fromEntries(modes.map((m) => [m.id, m])), [modes]);
 
   const update = useCallback((mode: string, fn: (t: Thread) => Thread) => {
     setThreads((all) => ({ ...all, [mode]: fn(all[mode] ?? { messages: [], sessionId: null }) }));
@@ -112,20 +109,13 @@ export function useAiChat({ url, modes }: UseAiChatOptions): AiChatState {
   const send = useCallback<AiChatState["send"]>(
     async (mode, input, onBlock) => {
       if (abortRef.current) return;
-      const def = modeDefs[mode];
       const thread = threadsRef.current[mode] ?? { messages: [], sessionId: null };
-      const history = thread.messages
-        .filter((m) => !m.local && !m.bad && !m.streaming && m.text)
-        .map((m) => ({
-          role: m.role,
-          text: m.role === "user" ? m.text + (m.ctx ?? "") : m.text + (m.applied && def?.appliedNote ? `\n\n${def.appliedNote}` : ""),
-        }));
       const userMsg: ChatMessage = {
         id: nextId(),
         role: "user",
         text: input.text,
-        ctx: input.ctx,
-        file: input.file,
+        ctx: input.attachment?.text,
+        file: input.attachment?.name,
         imgs: input.images?.map((i) => i.url),
       };
       const replyId = nextId();
@@ -142,7 +132,7 @@ export function useAiChat({ url, modes }: UseAiChatOptions): AiChatState {
       const flush = () => {
         flushTimer = null;
         const shown = text;
-        patchMsg(mode, replyId, (m) => ({ ...m, text: shown }));
+        patchMsg(mode, replyId, (m) => ({ ...m, text: shown, status: undefined }));
       };
       let outcome: BlockOutcome = {};
       let lastBlock: ChatBlock | undefined;
@@ -154,14 +144,14 @@ export function useAiChat({ url, modes }: UseAiChatOptions): AiChatState {
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+            // the server keeps the conversation: only the new message and the thread's id
             body: JSON.stringify({
               mode,
-              prompt: input.text + (input.ctx ?? ""),
-              display: input.text,
-              history,
+              prompt: input.text,
+              attachment: input.attachment,
               context: input.context,
               images: (input.images ?? []).map((i) => ({ media_type: i.media_type, data: i.data })),
-              session_id: def?.threads ? thread.sessionId : null,
+              session_id: thread.sessionId,
             }),
             signal: ctrl.signal,
           },
@@ -174,6 +164,8 @@ export function useAiChat({ url, modes }: UseAiChatOptions): AiChatState {
             if (e.type === "token") {
               text += e.text;
               if (!flushTimer) flushTimer = setTimeout(flush, 50);
+            } else if (e.type === "tool") {
+              patchMsg(mode, replyId, (m) => ({ ...m, status: e.label }));
             } else if (e.type === "block") {
               lastBlock = { kind: e.kind, data: e.data };
               try {
@@ -209,10 +201,11 @@ export function useAiChat({ url, modes }: UseAiChatOptions): AiChatState {
       const finalText = text.trim();
       patchMsg(mode, replyId, (m) =>
         failure
-          ? { ...m, streaming: false, bad: true, text: finalText ? `${finalText}\n\n${failure}` : failure }
+          ? { ...m, streaming: false, status: undefined, bad: true, text: finalText ? `${finalText}\n\n${failure}` : failure }
           : {
               ...m,
               streaming: false,
+              status: undefined,
               text: finalText || (outcome.applied ? "Done." : "…"),
               applied: outcome.applied,
               checks: outcome.checks,
@@ -220,7 +213,7 @@ export function useAiChat({ url, modes }: UseAiChatOptions): AiChatState {
             },
       );
     },
-    [getAccessToken, modeDefs, patchMsg, update, url],
+    [getAccessToken, patchMsg, update, url],
   );
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
@@ -249,7 +242,7 @@ export function useAiChat({ url, modes }: UseAiChatOptions): AiChatState {
       const s = await authedGet<ChatSession>(`${url}/sessions/${encodeURIComponent(id)}`, await getAccessToken());
       const messages: ChatMessage[] = [];
       s.turns.forEach((t, i) => {
-        messages.push({ id: nextId(), role: "user", text: t.prompt });
+        messages.push({ id: nextId(), role: "user", text: t.prompt, file: t.attachment?.name });
         const b = t.blocks.find((x) => !x.dropped && x.data !== undefined);
         messages.push({
           id: nextId(),
