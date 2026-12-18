@@ -103,7 +103,7 @@ import {
   type Lib,
 } from "./engine/engine";
 import { emlToHtml, extractOutline } from "./engine/extract";
-import { rebrandCompact, rebrandUrl } from "./engine/rebrand";
+import { rebrandCompact, rebrandText, rebrandUrl } from "./engine/rebrand";
 import { sanitizeDesign } from "./engine/design";
 import { docxToOutline, pdfToOutline } from "./engine/docs";
 import { htmlToPlainText } from "./engine/toText";
@@ -228,17 +228,36 @@ function missingLinks(source: string, html: string): string[] {
 }
 
 /** An email (full or some sections) from a reply, merged onto the email it was asked about. */
-function compactFrom(j: Record<string, unknown>, before: Doc): Compact {
-  if (j.email && typeof j.email === "object") return j.email as Compact;
-  if (Array.isArray(j.sections)) return j as unknown as Compact;
+/**
+ * The email after Claude's change, or null when the reply changes nothing (an answer only).
+ * The WSO2 → Choreo Labs safety net runs on what Claude wrote, never on the parts of the
+ * current email it left alone (the templates' own sample copy still names WSO2 products).
+ */
+function compactFrom(j: Record<string, unknown>, before: Doc): Compact | null {
+  if (j.email && typeof j.email === "object") return rebrandCompact(j.email as Compact);
+  if (Array.isArray(j.sections)) return rebrandCompact(j as unknown as Compact);
   const c = toCompact(before);
+  let changed = false;
   if (j.sections && typeof j.sections === "object") {
     Object.entries(j.sections as Record<string, unknown>).forEach(([k, v]) => {
-      if (c.sections[+k] && v && typeof v === "object") c.sections[+k] = v as Compact["sections"][number];
+      if (c.sections[+k] && v && typeof v === "object") {
+        c.sections[+k] = rebrandCompact(v as Compact["sections"][number]);
+        changed = true;
+      }
     });
   }
-  if (typeof j.preheader === "string") c.preheader = j.preheader;
-  return c;
+  if (typeof j.preheader === "string") {
+    c.preheader = rebrandText(j.preheader);
+    changed = true;
+  }
+  return changed ? c : null;
+}
+
+/** False for an Edit reply that only answers (a note, no change to apply). */
+function hasChange(block: ChatBlock): boolean {
+  if (block.kind !== "email_patch") return true;
+  const d = (block.data ?? {}) as Record<string, unknown>;
+  return "email" in d || "sections" in d || "preheader" in d;
 }
 
 function fileNameOf(name: string) {
@@ -471,8 +490,9 @@ export function EmailBuilderEditor() {
   const applyEmail = (data: unknown, before: Doc, source: string, keepBase: boolean): BlockOutcome => {
     if (!lib) return {};
     const c = compactFrom(data as Record<string, unknown>, before);
+    if (!c) return {};
     if (keepBase || !c.base || !lib.templates[c.base]) c.base = before.base;
-    const next = fromCompact(rebrandCompact(c), lib, c.base === before.base ? before : undefined);
+    const next = fromCompact(c, lib, c.base === before.base ? before : undefined);
     if (!next.sections.length) return { checks: "The email in this reply had no sections. Ask again." };
     if (before.chrome && !next.chrome) next.chrome = clone(before.chrome);
     const h = render(next, lib);
@@ -805,7 +825,7 @@ export function EmailBuilderEditor() {
           draft={draft}
           onDraftChange={setDraft}
           messageAction={(m) =>
-            m.block && !m.applied ? (
+            m.block && !m.applied && hasChange(m.block) ? (
               <Button size="small" startIcon={<Check size={14} />} onClick={() => reapply(m)}>
                 Apply
               </Button>
