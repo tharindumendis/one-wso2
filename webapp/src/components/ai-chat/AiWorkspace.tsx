@@ -80,9 +80,13 @@ export interface AiToolDef<W, F = never, M = undefined> {
   canApply?: (block: ChatBlock) => boolean;
 }
 
+/** What the workspace needs of the tool's work: to read it, and to change it. useWorkHistory
+ *  gives both with undo; a tool that keeps its own state passes its own (e.g. its own undo). */
+export type WorkTarget<W> = Pick<WorkHistory<W>, "current" | "replace">;
+
 export interface AiWorkspaceProps<W, F, M> {
   tool: AiToolDef<W, F, M>;
-  history: WorkHistory<W>;
+  history: WorkTarget<W>;
   mode: string;
   onModeChange: (mode: string) => void;
   draft?: string;

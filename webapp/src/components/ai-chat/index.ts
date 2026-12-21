@@ -26,6 +26,7 @@ export {
   type ApplyResult,
   type Prepared,
   type SendRequest,
+  type WorkTarget,
 } from "./AiWorkspace";
 export { useWorkHistory, type ChangeOptions, type WorkHistory } from "./useWorkHistory";
 export { readImage, type WorkImage } from "./images";
