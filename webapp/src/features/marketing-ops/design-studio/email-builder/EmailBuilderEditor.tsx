@@ -18,12 +18,13 @@
 //  - Canvas (code, instant, free): type on the email, drag blocks, "+" to add
 //    components and sections, click buttons, links and images to set URLs. The output
 //    is always the templates' own HTML (responsive, dark mode, Outlook-safe).
-//  - AI chat (shared Marketing Ops chat, four modes): Claude returns small JSON or
-//    body rows; code builds the HTML and checks links and images.
+//  - AI chat (the shared AiWorkspace, four modes): Claude returns small JSON or body
+//    rows; code builds the HTML and checks links and images. The tool's part is
+//    emailTool below: what each mode sends and what its results do to the email.
 //  - Team templates and header & footer pairs, stored in Marketing Ops.
 // Ported from the standalone Choreo email tool's EmailBuilder.tsx.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Box,
@@ -53,7 +54,6 @@ import {
   Eye,
   Monitor,
   PanelTop,
-  Paperclip,
   Pencil,
   Redo2,
   RotateCcw,
@@ -65,13 +65,12 @@ import {
   X,
 } from "@wso2/oxygen-ui-icons-react";
 import {
-  AiChat,
-  useAiChat,
-  type BlockOutcome,
+  AiWorkspace,
+  useWorkHistory,
+  type AiToolDef,
+  type ApplyResult,
   type ChatAttachment,
   type ChatBlock,
-  type ChatImage,
-  type ChatMessage,
   type ChatModeDef,
 } from "@components/ai-chat";
 import { marketingOpsServiceUrls as urls } from "@config/apiConfig";
@@ -85,7 +84,7 @@ import {
   type EmailTemplateSummary,
 } from "../../api/useEmailBuilder";
 import { useEmailLibrary } from "../../api/useEmailLibrary";
-import { EmailCanvas, type Change } from "./canvas/EmailCanvas";
+import { EmailCanvas } from "./canvas/EmailCanvas";
 import { HeaderFooterBar } from "./HeaderFooterBar";
 import {
   clone,
@@ -112,6 +111,8 @@ import { htmlToPlainText } from "./engine/toText";
 type Mode = "edit" | "designs" | "rebrand" | "design";
 type Attached = { name: string; outline: string; raw: string; kind: "email" | "doc" };
 type Suggestion = { title: string; why: string; doc: Doc; html: string; missing: string[]; saved?: string };
+/** what a send keeps for applying its result: the user's copy (link checks) and the request (saved-template matches) */
+type SendMeta = { source: string; query: string };
 
 const ACCEPT =
   "image/png,image/jpeg,image/webp,image/gif,.html,.htm,.eml,.txt,.md,.pdf,.docx,text/html,text/plain,message/rfc822,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -172,27 +173,28 @@ const MODES: ChatModeDef[] = [
   },
 ];
 
-/** Read an image at most 1568px on its longer side (what Claude looks at), as JPEG base64. */
-async function readRefImage(f: File): Promise<ChatImage & { name: string }> {
-  const url = await new Promise<string>((ok, no) => {
-    const r = new FileReader();
-    r.onload = () => ok(String(r.result));
-    r.onerror = () => no(r.error);
-    r.readAsDataURL(f);
-  });
-  const im = new Image();
-  im.src = url;
-  await im.decode();
-  const k = Math.min(1, 1568 / Math.max(im.naturalWidth || 1, im.naturalHeight || 1));
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round((im.naturalWidth || 800) * k));
-  c.height = Math.max(1, Math.round((im.naturalHeight || 600) * k));
-  const x = c.getContext("2d")!;
-  x.fillStyle = "#FFFFFF";
-  x.fillRect(0, 0, c.width, c.height);
-  x.drawImage(im, 0, 0, c.width, c.height);
-  const out = c.toDataURL("image/jpeg", 0.86);
-  return { name: f.name || "image", url: out, media_type: "image/jpeg", data: out.split(",")[1] };
+/** An attached email or document, as the outline the chat modes send. Images are read by the workspace. */
+async function readAttachment(f: File): Promise<Attached> {
+  const isPdf = /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+  const isDocx = /\.docx$/i.test(f.name) || f.type.includes("wordprocessingml");
+  if (isPdf || isDocx) {
+    let outline: string;
+    try {
+      const buf = await f.arrayBuffer();
+      outline = isPdf ? await pdfToOutline(buf) : await docxToOutline(buf);
+    } catch (e) {
+      throw new Error(`Couldn't read ${f.name} (${e instanceof Error ? e.message : String(e)}).`);
+    }
+    if (!outline.replace(/^(SUBJECT|\[LINK\]).*$/gm, "").trim()) {
+      throw new Error(isPdf ? "No text found in that PDF (it may be scanned images)." : "No text found in that document.");
+    }
+    return { name: f.name, outline, raw: "", kind: "doc" };
+  }
+  if (/\.doc$/i.test(f.name)) throw new Error("Old .doc files can't be read. Save it as .docx or PDF.");
+  const text = await f.text();
+  const outline = extractOutline(text);
+  if (!outline.trim()) throw new Error("No content found in that file.");
+  return { name: f.name, outline, raw: text, kind: "email" };
 }
 
 /** Saved templates that fit a request (code, no AI): words of the request in the name and description. */
@@ -270,18 +272,12 @@ export function EmailBuilderEditor() {
   const lib: Lib | null = libQ.data ?? null;
   const loadErr = libQ.error ? emailBuilderError(libQ.error) : "";
   const [current, setCurrent] = useState<{ kind: "builtin" | "team"; id: string }>({ kind: "builtin", id: "generic" });
-  const [doc, setDoc] = useState<Doc | null>(null);
-  // kept in step with `doc` by every setter below (change, replaceDoc, undo, redo)
-  const docRef = useRef<Doc | null>(null);
-  const [rev, setRev] = useState(0);
-  const [docId, setDocId] = useState(0);
-  const startDoc = useRef<Doc | null>(null);
-  const hist = useRef<{ past: Doc[]; future: Doc[]; key?: string; at: number }>({ past: [], future: [], at: 0 });
-  const [histN, setHistN] = useState({ past: 0, future: 0 });
+  // the email, with undo / redo for edits on the canvas and results from Claude alike
+  const history = useWorkHistory<Doc>(clone);
+  const doc = history.work;
+  const { change, replace: replaceDoc, undo, redo, current: currentDoc } = history;
   const [aiMode, setAiMode] = useState<Mode>("edit");
   const [draft, setDraft] = useState("");
-  const [file, setFile] = useState<Attached | null>(null);
-  const [refImgs, setRefImgs] = useState<(ChatImage & { name: string })[]>([]);
   const [original, setOriginal] = useState<{ name: string; html: string } | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
@@ -294,7 +290,6 @@ export function EmailBuilderEditor() {
   const [pairOpen, setPairOpen] = useState(false);
   const [pairId, setPairId] = useState("");
   const [editingPair, setEditingPair] = useState<string | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const templates = useEmailTemplates();
   const team = useMemo(() => templates.data ?? [], [templates.data]);
@@ -302,7 +297,6 @@ export function EmailBuilderEditor() {
   const saveTemplateM = useSaveTemplate();
   const deleteTemplateM = useDeleteTemplate();
   const { isAdmin } = useMarketingOpsGate(); // only admins save, update or delete team templates
-  const chat = useAiChat({ url: urls.emailBuilderChat });
 
   const notify = useCallback((text: string, bad = false) => setNotice({ text, bad }), []);
   useEffect(() => {
@@ -311,83 +305,11 @@ export function EmailBuilderEditor() {
     return () => clearTimeout(t);
   }, [notice]);
 
-  /* ----- document state with undo / redo ----- */
-  const syncHist = () => setHistN({ past: hist.current.past.length, future: hist.current.future.length });
-  const change: Change = useCallback((fn, opts = {}) => {
-    const prev = docRef.current;
-    if (!prev) return;
-    const d = clone(prev);
-    if (fn(d) === false) return;
-    const h = hist.current;
-    const now = Date.now();
-    if (!(opts.key && h.key === opts.key && now - h.at < 2500)) {
-      h.past.push(prev);
-      if (h.past.length > 100) h.past.shift();
-    }
-    h.key = opts.key;
-    h.at = now;
-    h.future = [];
-    docRef.current = d;
-    setDoc(d);
-    if (!opts.silent) setRev((r) => r + 1);
-    syncHist();
-  }, []);
-  /** Replace the whole email (template switch: fresh history; AI result: undoable). */
-  const replaceDoc = useCallback((d: Doc, fresh: boolean) => {
-    if (fresh) {
-      hist.current = { past: [], future: [], at: 0 };
-      startDoc.current = clone(d);
-      setDocId((n) => n + 1);
-    } else if (docRef.current) {
-      hist.current.past.push(docRef.current);
-      hist.current.future = [];
-      hist.current.key = undefined;
-    }
-    docRef.current = d;
-    setDoc(d);
-    setRev((r) => r + 1);
-    syncHist();
-  }, []);
-  const undo = useCallback(() => {
-    const h = hist.current;
-    const p = h.past.pop();
-    if (!p || !docRef.current) return;
-    h.future.push(docRef.current);
-    h.key = undefined;
-    docRef.current = p;
-    setDoc(p);
-    setRev((r) => r + 1);
-    syncHist();
-  }, []);
-  const redo = useCallback(() => {
-    const h = hist.current;
-    const n = h.future.pop();
-    if (!n || !docRef.current) return;
-    h.past.push(docRef.current);
-    h.key = undefined;
-    docRef.current = n;
-    setDoc(n);
-    setRev((r) => r + 1);
-    syncHist();
-  }, []);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || t?.closest?.("input, textarea")) return;
-      e.preventDefault();
-      if (e.shiftKey) redo();
-      else undo();
-    };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [undo, redo]);
-
   // the built-in library: the active version in Marketing Ops (~210 KB), read once per page
   useEffect(() => {
     // opens the first email once the library arrives (data from the server, once per page)
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (lib && !docRef.current) replaceDoc(fromTemplate("generic", lib), true);
-  }, [lib, replaceDoc]);
+    if (lib && !currentDoc()) replaceDoc(fromTemplate("generic", lib), true);
+  }, [lib, currentDoc, replaceDoc]);
   /** the built-in templates' names and uses, by id, in dropdown order */
   const builtins = useMemo(() => lib?.info ?? [], [lib]);
   const infoOf = (id: string) => builtins.find((t) => t.id === id);
@@ -396,7 +318,7 @@ export function EmailBuilderEditor() {
 
   /** Opening another email keeps the chosen header & footer pair on it. */
   const withPair = (d: Doc): Doc => {
-    const c = docRef.current?.chrome;
+    const c = currentDoc()?.chrome;
     if (pairId && c) d.chrome = clone(c);
     return d;
   };
@@ -420,60 +342,7 @@ export function EmailBuilderEditor() {
     setOriginal(null);
   };
 
-  /* ----- attachments ----- */
-  const onFiles = async (files: File[]) => {
-    for (const f of files) {
-      if (/^image\//.test(f.type)) {
-        if (refImgs.length >= 4) {
-          notify("Up to 4 reference images per message.", true);
-          continue;
-        }
-        try {
-          const im = await readRefImage(f);
-          setRefImgs((l) => [...l, im].slice(0, 4));
-          setAiMode("design");
-        } catch {
-          notify(`Couldn't read ${f.name || "that image"}.`, true);
-        }
-        continue;
-      }
-      if (f.size > 10_000_000) {
-        notify("That file is too large (max 10 MB).", true);
-        continue;
-      }
-      const isPdf = /\.pdf$/i.test(f.name) || f.type === "application/pdf";
-      const isDocx = /\.docx$/i.test(f.name) || f.type.includes("wordprocessingml");
-      if (isPdf || isDocx) {
-        try {
-          const buf = await f.arrayBuffer();
-          const outline = isPdf ? await pdfToOutline(buf) : await docxToOutline(buf);
-          if (!outline.replace(/^(SUBJECT|\[LINK\]).*$/gm, "").trim()) {
-            notify(isPdf ? "No text found in that PDF (it may be scanned images)." : "No text found in that document.", true);
-            continue;
-          }
-          setFile({ name: f.name, outline, raw: "", kind: "doc" });
-          setAiMode((m) => (m === "rebrand" || m === "design" ? m : "designs"));
-        } catch (e) {
-          notify(`Couldn't read ${f.name} (${e instanceof Error ? e.message : String(e)}).`, true);
-        }
-        continue;
-      }
-      if (/\.doc$/i.test(f.name)) {
-        notify("Old .doc files can't be read. Save it as .docx or PDF.", true);
-        continue;
-      }
-      const text = await f.text();
-      const outline = extractOutline(text);
-      if (!outline.trim()) {
-        notify("No content found in that file.", true);
-        continue;
-      }
-      setFile({ name: f.name, outline, raw: text, kind: "email" });
-      setAiMode((m) => (m === "rebrand" || m === "design" ? m : "designs"));
-    }
-    inputRef.current?.focus();
-  };
-
+  /* ----- what a chat message carries ----- */
   /** An attached email or document for the chat modes: its content and layout, extracted here.
    *  The server writes how Claude reads it. */
   const chatAttachment = (f: Attached | null, forDesign: boolean): ChatAttachment | undefined => {
@@ -488,8 +357,8 @@ export function EmailBuilderEditor() {
   const outlineAttachment = (f: Attached | null): ChatAttachment | undefined =>
     f && f.outline.trim() ? { name: f.name, kind: f.kind === "doc" ? "document" : "email", text: f.outline } : undefined;
 
-  /* ----- applying Claude's results ----- */
-  const applyEmail = (data: unknown, before: Doc, source: string, keepBase: boolean): BlockOutcome => {
+  /* ----- applying Claude's results (the workspace puts the new email through undo) ----- */
+  const applyEmail = (data: unknown, before: Doc, source: string, keepBase: boolean): ApplyResult<Doc> => {
     if (!lib) return {};
     const c = compactFrom(data as Record<string, unknown>, before);
     if (!c) return {};
@@ -500,7 +369,6 @@ export function EmailBuilderEditor() {
     const h = render(next, lib);
     if (h === render(before, lib)) return { applied: false };
     if (next.base !== before.base) setCurrent({ kind: "builtin", id: next.base });
-    replaceDoc(next, false);
     setShowSug(false);
     setShowOriginal(false);
     setView("edit");
@@ -512,33 +380,31 @@ export function EmailBuilderEditor() {
     const checks = [missL.length ? `Links not in the email: ${missL.join(", ")}` : "", missI.length ? `Images not in the email: ${missI.join(", ")}` : ""]
       .filter(Boolean)
       .join("\n");
-    return { applied: true, checks: checks || undefined };
+    return { work: next, applied: true, checks: checks || undefined };
   };
 
-  const applyDesign = (rowsRaw: unknown, before: Doc): BlockOutcome => {
+  const applyDesign = (rowsRaw: unknown, before: Doc): ApplyResult<Doc> => {
     if (!lib || typeof rowsRaw !== "string") return {};
     const { rows, fixes } = sanitizeDesign(rowsRaw, lib);
     if (!rows) return { checks: "I couldn't use the design from this reply. Ask me to try again." };
     const next = fromDesign(rows, lib, designOf(before) ? before : undefined);
     if (before.chrome && !next.chrome) next.chrome = clone(before.chrome);
-    let applied = false;
-    if (render(next, lib) !== render(before, lib)) {
-      replaceDoc(next, false);
-      setCurrent({ kind: "builtin", id: "generic" });
-      setShowSug(false);
-      setShowOriginal(false);
-      applied = true;
-    }
-    return { applied, checks: fixes.length ? "Fixed in code:\n• " + fixes.join("\n• ") : undefined };
+    const checks = fixes.length ? "Fixed in code:\n• " + fixes.join("\n• ") : undefined;
+    if (render(next, lib) === render(before, lib)) return { applied: false, checks };
+    setCurrent({ kind: "builtin", id: "generic" });
+    setShowSug(false);
+    setShowOriginal(false);
+    return { work: next, applied: true, checks };
   };
 
-  const applySuggestions = (data: unknown, source: string, query: string): BlockOutcome => {
+  const applySuggestions = (data: unknown, source: string, query: string): ApplyResult<Doc> => {
     if (!lib) return {};
     const list = ((data as { suggestions?: { title: string; why: string; email: Compact }[] }).suggestions || []).slice(0, 3);
+    const chrome = currentDoc()?.chrome;
     const out: Suggestion[] = list
       .map((sg) => {
         const d = fromCompact(rebrandCompact(sg.email), lib);
-        if (docRef.current?.chrome && pairId) d.chrome = clone(docRef.current.chrome);
+        if (chrome && pairId) d.chrome = clone(chrome);
         const h = render(d, lib);
         return { title: sg.title || infoOf(d.base)?.name || "Suggestion", why: sg.why, doc: d, html: h, missing: missingLinks(source, h) };
       })
@@ -564,101 +430,87 @@ export function EmailBuilderEditor() {
     return { applied: true, checks: miss ? `${miss} of them left out a link from your copy (marked on the card).` : undefined };
   };
 
-  /** What a reply's block does, for the mode it came from. */
-  const applyBlock = (mode: Mode, block: ChatBlock, before: Doc, source: string, query: string): BlockOutcome => {
-    if (block.kind === "html_rows") return applyDesign(block.data, before);
-    if (block.kind === "email_suggestions") return applySuggestions(block.data, source, query);
-    return applyEmail(block.data, before, source, mode === "edit");
-  };
-
-  /** Things code can do without the AI. Returns true when handled. */
-  const local = (text: string): boolean => {
+  /** Things code can do without the AI: the reply, or null to ask Claude. */
+  const local = (text: string): string | null => {
     const t = text.trim().toLowerCase();
-    const reply = (msg: string) => {
-      chat.say("edit", text, { asUser: true });
-      chat.say("edit", msg);
-    };
     if (/^(undo|undo that|go back)$/.test(t)) {
       undo();
-      reply("Undone.");
-      return true;
+      return "Undone.";
     }
     if (/^redo$/.test(t)) {
       redo();
-      reply("Redone.");
-      return true;
+      return "Redone.";
     }
     if (t.length < 70 && /\btemplate\b|^(use|open|switch to|start with)\b/.test(t)) {
       const teamHit = team.find((x) => t.includes(x.name.toLowerCase()));
       if (teamHit) {
         void pick("team", teamHit.id);
-        reply(`Opened "${teamHit.name}".`);
-        return true;
+        return `Opened "${teamHit.name}".`;
       }
       const hit = builtins.find((ti) => t.includes(ti.name.toLowerCase()) || t.includes(ti.id));
       if (hit && /^(use|open|switch|start|change|load)\b/.test(t)) {
         void pick("builtin", hit.id);
-        reply(`Opened the ${hit.name} template.`);
-        return true;
+        return `Opened the ${hit.name} template.`;
       }
     }
-    return false;
+    return null;
   };
 
-  const onSend = (text: string): boolean => {
-    const before = docRef.current;
-    if (!before || !lib || chat.busy) return false;
-    const f = file;
-    const imgs = refImgs;
-    if (!text && !f && !(aiMode === "design" && imgs.length)) return false;
-    if (aiMode === "edit" && text && !f && local(text)) return true;
-    setFile(null);
-    setRefImgs([]);
-    const earlier = chat
-      .messages(aiMode)
-      .filter((m) => m.role === "user")
-      .map((m) => m.text + (m.ctx ?? ""))
-      .join("\n");
-
-    if (aiMode === "design") {
-      const prompt = text || (imgs.length ? "Design an email like this reference, in our brand." : f ? "Design a new email from this." : "Design an email.");
-      void chat.send(
-        "design",
-        { text: prompt, attachment: chatAttachment(f, true), images: imgs, context: { design: designOf(before) } },
-        (b) => applyBlock("design", b, before, "", ""),
-      );
-      return true;
-    }
-    if (aiMode === "rebrand") {
-      const attachment = chatAttachment(f, false);
-      const prompt =
-        text || (f?.kind === "doc" ? "Create an email from this document in our Choreo Labs templates." : "Rebrand this email into our Choreo Labs templates.");
-      const source = `${earlier}\n${prompt}\n${attachment?.text ?? ""}`;
-      void chat.send("rebrand", { text: prompt, attachment, context: { email: toCompact(before) } }, (b) =>
-        applyBlock("rebrand", b, before, source, ""),
-      );
-      return true;
-    }
-    const source = `${text}\n${f?.outline || ""}`;
-    if (aiMode === "designs") {
-      const prompt = text || (f?.kind === "doc" ? "Suggest emails from this document." : "Revamp this email in the new design.");
-      void chat.send("designs", { text: prompt, attachment: outlineAttachment(f), context: {} }, (b) =>
-        applyBlock("designs", b, before, source, `${text} ${f?.outline || ""}`.slice(0, 4000)),
-      );
-      return true;
-    }
-    const prompt = text || "Use this file's content.";
-    void chat.send("edit", { text: prompt, attachment: outlineAttachment(f), context: { email: toCompact(before) } }, (b) =>
-      applyBlock("edit", b, before, source, ""),
-    );
-    return true;
-  };
-
-  /** "Apply" on a reply from a reopened thread: its result, onto the current email. */
-  const reapply = (m: ChatMessage) => {
-    const before = docRef.current;
-    if (!m.block || !before) return;
-    chat.markApplied(aiMode, m.id, applyBlock(aiMode, m.block, before, "", ""));
+  /** The Email Builder as an AI tool: what each mode sends, and what its results do. */
+  const emailTool: AiToolDef<Doc, Attached, SendMeta> = {
+    url: urls.emailBuilderChat,
+    modes: MODES,
+    files: {
+      accept: ACCEPT,
+      title: "Attach an old email (.html, .eml), a document (PDF, .docx) or a reference image",
+      maxBytes: 10_000_000,
+      read: readAttachment,
+      label: (f) => `${f.name} · ${Math.round(f.outline.length / 102.4) / 10} KB`,
+      modeFor: (_f, m) => (m === "rebrand" || m === "design" ? m : "designs"),
+      images: { max: 4, modes: ["design"] },
+    },
+    prepare: ({ mode, text, files, images: imgs, work: before, earlier }) => {
+      if (!lib) return null;
+      const f = files[0] ?? null;
+      if (!text && !f && !(mode === "design" && imgs.length)) return null;
+      if (mode === "edit" && text && !f) {
+        const reply = local(text);
+        if (reply) return { reply };
+      }
+      if (mode === "design") {
+        const prompt = text || (imgs.length ? "Design an email like this reference, in our brand." : f ? "Design a new email from this." : "Design an email.");
+        return { input: { text: prompt, attachment: chatAttachment(f, true), images: imgs, context: { design: designOf(before) } } };
+      }
+      if (mode === "rebrand") {
+        const attachment = chatAttachment(f, false);
+        const prompt =
+          text || (f?.kind === "doc" ? "Create an email from this document in our Choreo Labs templates." : "Rebrand this email into our Choreo Labs templates.");
+        const said = earlier
+          .filter((m) => m.role === "user")
+          .map((m) => m.text + (m.ctx ?? ""))
+          .join("\n");
+        return {
+          input: { text: prompt, attachment, context: { email: toCompact(before) } },
+          meta: { source: `${said}\n${prompt}\n${attachment?.text ?? ""}`, query: "" },
+        };
+      }
+      const source = `${text}\n${f?.outline || ""}`;
+      if (mode === "designs") {
+        const prompt = text || (f?.kind === "doc" ? "Suggest emails from this document." : "Revamp this email in the new design.");
+        return {
+          input: { text: prompt, attachment: outlineAttachment(f), context: {} },
+          meta: { source, query: `${text} ${f?.outline || ""}`.slice(0, 4000) },
+        };
+      }
+      const prompt = text || "Use this file's content.";
+      return { input: { text: prompt, attachment: outlineAttachment(f), context: { email: toCompact(before) } }, meta: { source, query: "" } };
+    },
+    apply: (mode, block, before, meta) => {
+      if (block.kind === "html_rows") return applyDesign(block.data, before);
+      if (block.kind === "email_suggestions") return applySuggestions(block.data, meta?.source ?? "", meta?.query ?? "");
+      return applyEmail(block.data, before, meta?.source ?? "", mode === "edit");
+    },
+    canApply: hasChange,
   };
 
   const chooseSuggestion = (sg: Suggestion) => {
@@ -741,45 +593,15 @@ export function EmailBuilderEditor() {
     return <Alert severity="error">Couldn't load the email templates ({loadErr}). Reload the page.</Alert>;
   }
 
-  const attachments =
-    savedMatches.length > 0 || refImgs.length > 0 || file ? (
-      <Stack spacing={1}>
-        {savedMatches.length > 0 && (
-          <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
-            <Typography variant="caption" color="text.secondary">
-              Saved templates that fit:
-            </Typography>
-            {savedMatches.map((t) => (
-              <Chip key={t.id} size="small" variant="outlined" icon={<Save size={12} />} label={t.name} onClick={() => void pick("team", t.id)} />
-            ))}
-          </Stack>
-        )}
-        {refImgs.length > 0 && (
-          <Stack direction="row" spacing={1}>
-            {refImgs.map((im, k) => (
-              <Box key={k} sx={{ position: "relative" }}>
-                <Box component="img" src={im.url} alt={im.name} title={im.name} sx={{ width: 48, height: 48, objectFit: "cover", borderRadius: 1, border: 1, borderColor: "divider" }} />
-                <IconButton
-                  size="small"
-                  aria-label="Remove image"
-                  onClick={() => setRefImgs((l) => l.filter((_, j) => j !== k))}
-                  sx={{ position: "absolute", top: -8, right: -8, p: 0.25, bgcolor: "background.paper", border: 1, borderColor: "divider" }}
-                >
-                  <X size={10} />
-                </IconButton>
-              </Box>
-            ))}
-          </Stack>
-        )}
-        {file && (
-          <Chip
-            size="small"
-            icon={<Paperclip size={12} />}
-            label={`${file.name} · ${Math.round(file.outline.length / 102.4) / 10} KB`}
-            onDelete={() => setFile(null)}
-            sx={{ alignSelf: "flex-start", maxWidth: "100%" }}
-          />
-        )}
+  const composerExtra =
+    savedMatches.length > 0 ? (
+      <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
+        <Typography variant="caption" color="text.secondary">
+          Saved templates that fit:
+        </Typography>
+        {savedMatches.map((t) => (
+          <Chip key={t.id} size="small" variant="outlined" icon={<Save size={12} />} label={t.name} onClick={() => void pick("team", t.id)} />
+        ))}
       </Stack>
     ) : undefined;
 
@@ -808,36 +630,17 @@ export function EmailBuilderEditor() {
     ) : undefined;
 
   return (
-    <Card variant="outlined" sx={{ display: "flex", flexDirection: { xs: "column", lg: "row" }, height: { lg: "calc(100vh - 210px)" }, minHeight: 640 }}>
-      {/* ---------- AI chat ---------- */}
-      <Box sx={{ width: { lg: 400 }, flexShrink: 0, borderRight: { lg: 1 }, borderBottom: { xs: 1, lg: 0 }, borderColor: "divider", minHeight: 0, height: { xs: 520, lg: "auto" } }}>
-        <AiChat
-          chat={chat}
-          modes={MODES}
-          mode={aiMode}
-          onModeChange={(m) => setAiMode(m as Mode)}
-          onSend={onSend}
-          hasAttachments={!!file || (aiMode === "design" && refImgs.length > 0)}
-          attachments={attachments}
-          onFiles={(fs) => void onFiles(fs)}
-          accept={ACCEPT}
-          attachTitle="Attach an old email (.html, .eml), a document (PDF, .docx) or a reference image"
-          emptyExtra={emptyExtra}
-          inputRef={inputRef}
-          draft={draft}
-          onDraftChange={setDraft}
-          messageAction={(m) =>
-            m.block && !m.applied && hasChange(m.block) ? (
-              <Button size="small" startIcon={<Check size={14} />} onClick={() => reapply(m)}>
-                Apply
-              </Button>
-            ) : null
-          }
-        />
-      </Box>
-
-      {/* ---------- canvas ---------- */}
-      <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+    <AiWorkspace
+      tool={emailTool}
+      history={history}
+      mode={aiMode}
+      onModeChange={(m) => setAiMode(m as Mode)}
+      draft={draft}
+      onDraftChange={setDraft}
+      onNotice={notify}
+      composerExtra={composerExtra}
+      emptyExtra={emptyExtra}
+    >
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", px: 1.5, py: 1, borderBottom: 1, borderColor: "divider" }}>
           <Select
             size="small"
@@ -888,20 +691,20 @@ export function EmailBuilderEditor() {
           <Stack direction="row">
             <Tooltip title="Undo (Ctrl/⌘ Z)">
               <span>
-                <IconButton size="small" disabled={!histN.past} onClick={undo}>
+                <IconButton size="small" disabled={!history.canUndo} onClick={undo}>
                   <Undo2 size={16} />
                 </IconButton>
               </span>
             </Tooltip>
             <Tooltip title="Redo (Ctrl/⌘ Shift Z)">
               <span>
-                <IconButton size="small" disabled={!histN.future} onClick={redo}>
+                <IconButton size="small" disabled={!history.canRedo} onClick={redo}>
                   <Redo2 size={16} />
                 </IconButton>
               </span>
             </Tooltip>
             <Tooltip title="Back to the template as opened">
-              <IconButton size="small" onClick={() => startDoc.current && replaceDoc(clone(startDoc.current), false)}>
+              <IconButton size="small" onClick={history.restart}>
                 <RotateCcw size={16} />
               </IconButton>
             </Tooltip>
@@ -1081,10 +884,10 @@ export function EmailBuilderEditor() {
           <Box sx={{ flex: 1, minHeight: 0, overflow: "auto", bgcolor: "#EEF0F3" }}>
             {doc && lib ? (
               <EmailCanvas
-                key={docId}
+                key={history.gen}
                 doc={doc}
                 lib={lib}
-                rev={rev}
+                rev={history.rev}
                 width={width}
                 mode={view}
                 onChange={change}
@@ -1101,8 +904,7 @@ export function EmailBuilderEditor() {
             )}
           </Box>
         )}
-      </Box>
-    </Card>
+    </AiWorkspace>
   );
 }
 

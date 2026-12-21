@@ -15,8 +15,20 @@
 // under the License.
 
 // The shared AI chat. Backend side: marketing-ops backend/shared/ai_chat. A tool mounts
-// `make_chat_router(profile)` there and embeds <AiChat> with useAiChat here.
+// `make_chat_router(profile)` there, and here writes an AiToolDef and puts its work area
+// in <AiWorkspace> (the work's undo history comes from useWorkHistory).
 
+export {
+  AiWorkspace,
+  type AiToolDef,
+  type AiToolFiles,
+  type AiWorkspaceProps,
+  type ApplyResult,
+  type Prepared,
+  type SendRequest,
+} from "./AiWorkspace";
+export { useWorkHistory, type ChangeOptions, type WorkHistory } from "./useWorkHistory";
+export { readImage, type WorkImage } from "./images";
 export { AiChat, type AiChatProps } from "./AiChat";
 export { useAiChat, type AiChatState, type UseAiChatOptions } from "./useAiChat";
 export { default as Markdown } from "./Markdown";
