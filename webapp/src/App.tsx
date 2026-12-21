@@ -152,6 +152,7 @@ import MarketingAdminRoute from "@features/marketing-ops/components/MarketingAdm
 import PostBuilderPage from "@features/marketing-ops/design-studio/pages/PostBuilderPage";
 import EmailBuilderPage from "@features/marketing-ops/design-studio/pages/EmailBuilderPage";
 import AiUsagePage from "@features/marketing-ops/admin/pages/AiUsagePage";
+import EmailLibraryPage from "@features/marketing-ops/admin/pages/EmailLibraryPage";
 import MarketingCalendarPage from "@features/marketing-ops/marketing-calendar/pages/MarketingCalendarPage";
 import { marketingCalendarViewRoutes } from "@features/marketing-ops/marketing-calendar/routes";
 import {
@@ -1076,6 +1077,9 @@ export default function App() {
             {/* AI Usage — every Claude call by person and tool. Held back by the
                 `emailBuilder` preview flag. */}
             {isPreviewEnabled("emailBuilder") && <Route path="ai-usage" element={<AiUsagePage />} />}
+            {/* Email Library — the Email Builder's built-in templates, in versions.
+                Same preview flag. */}
+            {isPreviewEnabled("emailBuilder") && <Route path="email-library" element={<EmailLibraryPage />} />}
           </Route>
           {/* Events → Lead Import. Held back by the `eventsLeadImport` preview flag. */}
           {isPreviewEnabled("eventsLeadImport") && (

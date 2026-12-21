@@ -142,18 +142,3 @@ export const ADDABLE: Record<string, string[]> = {
 /** Sections a person may add (from the "+ Add section" menu). */
 export const ADDABLE_SECTIONS = ["hero", "banner-section", "event", "speakers-section", "letter"];
 
-export const TEMPLATE_INFO: Record<string, { name: string; use: string }> = {
-  generic: { name: "Generic", use: "Standard send: navy hero, letter, button pair, signature." },
-  "generic-no-hero": { name: "Generic, no hero", use: "Plain, personal-feeling send without the navy hero." },
-  plain: { name: "Plain letter", use: "One-to-one letter: logo, text, one button, signature with photo." },
-  newsletter: { name: "Newsletter", use: "Monthly newsletter: editorial tile, story list, CTO tile." },
-  training: { name: "Training", use: "Course launch: Now live eyebrow, Enroll Now CTA." },
-  certification: { name: "Certification", use: "Exam confirmation: badge, three dot lists, portal CTA." },
-  summit: { name: "Summit", use: "In-person event: image banner, Date/Time/Venue, keynote speaker." },
-  "new-joiners": { name: "New joiners (HR)", use: "Internal welcome for new joiners: link list, contact lists split by section breaks, feedback tile." },
-  "webinar-1": { name: "Webinar · 1 speaker", use: "Webinar invite with one speaker and one CTA." },
-  "webinar-2": { name: "Webinar · 2 speakers", use: "Webinar invite with two speakers and a button pair." },
-  "webinar-3": { name: "Webinar · 3 speakers", use: "Webinar invite with three speakers." },
-  "webinar-4": { name: "Webinar · 4 speakers", use: "Webinar invite with four speakers." },
-};
-

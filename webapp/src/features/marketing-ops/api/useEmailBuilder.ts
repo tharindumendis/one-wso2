@@ -14,8 +14,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Design Studio → Email Builder data: team templates (everyone saves, updates and
-// deletes) and header/footer pairs (everyone uses; only the owner edits; anyone
+// Design Studio → Email Builder data: team templates (everyone opens them; only
+// admins save, update and delete) and header/footer pairs (everyone uses; only the owner edits; anyone
 // duplicates). All routes are gated on the designstudio capability server-side.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

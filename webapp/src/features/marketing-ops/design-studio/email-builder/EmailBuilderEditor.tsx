@@ -75,6 +75,7 @@ import {
   type ChatModeDef,
 } from "@components/ai-chat";
 import { marketingOpsServiceUrls as urls } from "@config/apiConfig";
+import { useMarketingOpsGate } from "../../api/useMarketingOpsGate";
 import {
   emailBuilderError,
   useDeleteTemplate,
@@ -83,10 +84,10 @@ import {
   useSaveTemplate,
   type EmailTemplateSummary,
 } from "../../api/useEmailBuilder";
+import { useEmailLibrary } from "../../api/useEmailLibrary";
 import { EmailCanvas, type Change } from "./canvas/EmailCanvas";
 import { HeaderFooterBar } from "./HeaderFooterBar";
 import {
-  TEMPLATE_INFO,
   clone,
   decodeEntities,
   designOf,
@@ -265,8 +266,9 @@ function fileNameOf(name: string) {
 }
 
 export function EmailBuilderEditor() {
-  const [lib, setLib] = useState<Lib | null>(null);
-  const [loadErr, setLoadErr] = useState("");
+  const libQ = useEmailLibrary();
+  const lib: Lib | null = libQ.data ?? null;
+  const loadErr = libQ.error ? emailBuilderError(libQ.error) : "";
   const [current, setCurrent] = useState<{ kind: "builtin" | "team"; id: string }>({ kind: "builtin", id: "generic" });
   const [doc, setDoc] = useState<Doc | null>(null);
   // kept in step with `doc` by every setter below (change, replaceDoc, undo, redo)
@@ -299,6 +301,7 @@ export function EmailBuilderEditor() {
   const fetchTemplate = useFetchTemplate();
   const saveTemplateM = useSaveTemplate();
   const deleteTemplateM = useDeleteTemplate();
+  const { isAdmin } = useMarketingOpsGate(); // only admins save, update or delete team templates
   const chat = useAiChat({ url: urls.emailBuilderChat });
 
   const notify = useCallback((text: string, bad = false) => setNotice({ text, bad }), []);
@@ -379,16 +382,15 @@ export function EmailBuilderEditor() {
     return () => window.removeEventListener("keydown", k);
   }, [undo, redo]);
 
-  // the block library, built from the design system's templates (~240 KB, cached by the browser)
+  // the built-in library: the active version in Marketing Ops (~210 KB), read once per page
   useEffect(() => {
-    fetch("/email-builder/library.json")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((l: Lib) => {
-        setLib(l);
-        replaceDoc(fromTemplate("generic", l), true);
-      })
-      .catch((e: unknown) => setLoadErr(e instanceof Error ? e.message : String(e)));
-  }, [replaceDoc]);
+    // opens the first email once the library arrives (data from the server, once per page)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (lib && !docRef.current) replaceDoc(fromTemplate("generic", lib), true);
+  }, [lib, replaceDoc]);
+  /** the built-in templates' names and uses, by id, in dropdown order */
+  const builtins = useMemo(() => lib?.info ?? [], [lib]);
+  const infoOf = (id: string) => builtins.find((t) => t.id === id);
 
   const html = useMemo(() => (doc && lib ? render(doc, lib) : ""), [doc, lib]);
 
@@ -538,7 +540,7 @@ export function EmailBuilderEditor() {
         const d = fromCompact(rebrandCompact(sg.email), lib);
         if (docRef.current?.chrome && pairId) d.chrome = clone(docRef.current.chrome);
         const h = render(d, lib);
-        return { title: sg.title || TEMPLATE_INFO[d.base]?.name || "Suggestion", why: sg.why, doc: d, html: h, missing: missingLinks(source, h) };
+        return { title: sg.title || infoOf(d.base)?.name || "Suggestion", why: sg.why, doc: d, html: h, missing: missingLinks(source, h) };
       })
       .filter((x) => x.doc.sections.length);
     if (!out.length) return { checks: "None of the designs could be used. Ask again." };
@@ -593,10 +595,10 @@ export function EmailBuilderEditor() {
         reply(`Opened "${teamHit.name}".`);
         return true;
       }
-      const hit = Object.entries(TEMPLATE_INFO).find(([id, ti]) => t.includes(ti.name.toLowerCase()) || t.includes(id));
+      const hit = builtins.find((ti) => t.includes(ti.name.toLowerCase()) || t.includes(ti.id));
       if (hit && /^(use|open|switch|start|change|load)\b/.test(t)) {
-        void pick("builtin", hit[0]);
-        reply(`Opened the ${hit[1].name} template.`);
+        void pick("builtin", hit.id);
+        reply(`Opened the ${hit.name} template.`);
         return true;
       }
     }
@@ -848,8 +850,8 @@ export function EmailBuilderEditor() {
             inputProps={{ "aria-label": "Template" }}
           >
             <ListSubheader>Choreo Labs templates</ListSubheader>
-            {Object.entries(TEMPLATE_INFO).map(([id, t]) => (
-              <MenuItem key={id} value={`builtin:${id}`}>
+            {builtins.map((t) => (
+              <MenuItem key={t.id} value={`builtin:${t.id}`}>
                 {t.name}
               </MenuItem>
             ))}
@@ -860,7 +862,7 @@ export function EmailBuilderEditor() {
               </MenuItem>
             ))}
           </Select>
-          {currentTeam && (
+          {isAdmin && currentTeam && (
             <Tooltip title="Delete this template">
               <IconButton size="small" onClick={() => void deleteTemplate(currentTeam)}>
                 <Trash2 size={16} />
@@ -908,14 +910,16 @@ export function EmailBuilderEditor() {
             Header & footer
           </Button>
           <Box sx={{ flex: 1 }} />
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={<Save size={14} />}
-            onClick={() => setSaving(saving ? null : { name: currentTeam?.name || "", description: currentTeam?.description || "", update: !!currentTeam })}
-          >
-            Save as template
-          </Button>
+          {isAdmin && (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<Save size={14} />}
+              onClick={() => setSaving(saving ? null : { name: currentTeam?.name || "", description: currentTeam?.description || "", update: !!currentTeam })}
+            >
+              Save as template
+            </Button>
+          )}
           <Button size="small" variant="outlined" startIcon={copied === "html" ? <Check size={14} /> : <Copy size={14} />} onClick={() => void copy("html")}>
             {copied === "html" ? "Copied" : "Copy HTML"}
           </Button>
@@ -957,7 +961,7 @@ export function EmailBuilderEditor() {
           </Stack>
         )}
 
-        {saving && (
+        {isAdmin && saving && (
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", px: 1.5, py: 1.25, borderBottom: 1, borderColor: "divider" }}>
             <TextField size="small" label="Template name" value={saving.name} onChange={(e) => setSaving({ ...saving, name: e.target.value })} sx={{ minWidth: 200 }} />
             <TextField
@@ -1059,7 +1063,7 @@ export function EmailBuilderEditor() {
                     {sg.why}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {sg.saved ? "Saved template" : `Based on: ${TEMPLATE_INFO[sg.doc.base]?.name || sg.doc.base}`}
+                    {sg.saved ? "Saved template" : `Based on: ${infoOf(sg.doc.base)?.name || sg.doc.base}`}
                   </Typography>
                   {sg.missing.length > 0 && (
                     <Typography variant="caption" color="error" sx={{ wordBreak: "break-all" }}>

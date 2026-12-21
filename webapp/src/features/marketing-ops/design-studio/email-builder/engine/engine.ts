@@ -141,9 +141,20 @@ function footer(doc: Doc, lib: Lib, _edit: boolean): string {
     .split("{{company_name}}").join(FOOTER_FIXED.name)
     .split("{{company_legal_name}}").join(FOOTER_FIXED.legal);
 }
+/** One built-in template's name and the one line the AI reads about it. */
+export interface TemplateInfo {
+  id: string;
+  name: string;
+  use: string;
+}
+
+/** The built-in library: the active version from Marketing Ops (Marketing Admin → Email Library). */
 export interface Lib {
   patterns: Record<string, string>;
   templates: Record<string, Doc>;
+  /** library version, and the templates in dropdown order */
+  version?: number;
+  info?: TemplateInfo[];
 }
 
 export const isContainer = (b: Block): b is Container => "blocks" in b;
@@ -172,7 +183,7 @@ export const formOf = (b: Leaf | undefined): FormSpec | null => {
     return null;
   }
 };
-export { KINDS, ADDABLE, ADDABLE_SECTIONS, KIND_HINTS, SECTION_LABELS, TEMPLATE_INFO } from "./emailSpec";
+export { KINDS, ADDABLE, ADDABLE_SECTIONS, KIND_HINTS, SECTION_LABELS } from "./emailSpec";
 export type { FieldSpec, KindSpec } from "./emailSpec";
 
 /* ---------------- rendering ---------------- */
