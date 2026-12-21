@@ -21,6 +21,7 @@
 // one the editor can edit, and an email made from it survives saving), shows it, and
 // makes the outline the AI reads. Publish writes a new version and makes it active;
 // any older version can be made active again, exported, or imported elsewhere.
+// Import also takes the standalone tool's built library.json (fromBuiltLibrary).
 
 import { useRef, useState } from "react";
 import {
@@ -66,7 +67,9 @@ import {
   toCompact,
   type Block,
   type Compact,
+  type Doc,
   type Lib,
+  type TemplateInfo,
 } from "../../design-studio/email-builder/engine/engine";
 
 // parts the editor shows but doesn't edit
@@ -104,6 +107,46 @@ function editorCheck(id: string, lib: Lib): { problems: string[]; html: string; 
   } catch {
     return { problems: ["The editor couldn't open it."], html: "", outline: null };
   }
+}
+
+/** A template's own HTML from its built parts (the builder's render; no editor changes). */
+function rawRender(t: Doc, patterns: Record<string, string>): string {
+  const fill = (p: string, v: string[]) => p.replace(/⟦(\d+)⟧/g, (_m, i: string) => v[Number(i)] ?? "");
+  const block = (b: Block): string => {
+    if ("blocks" in b) return patterns[b.shell].replace("⟦inner⟧", b.blocks.map(block).join("\n"));
+    if ("items" in b)
+      return (
+        patterns[b.head] +
+        b.items.map((it, i) => fill(patterns[it.p ?? ""], it.v).replaceAll("⟦#⟧", String(i + 1))).join("") +
+        patterns[b.foot] +
+        b.tail
+      );
+    return fill(patterns[b.p], b.v);
+  };
+  return fill(patterns[t.prefix], t.preheader) + "\n" + t.sections.map((s) => block(s) + "\n").join("") + patterns[t.suffix];
+}
+
+/**
+ * A built library.json ({templates, patterns}, as the standalone tool makes it) as an
+ * import file: each template's HTML rebuilt from its parts, its outline made here, its
+ * name and use taken from the active library (else its id). The server rebuilds and
+ * checks every template from that HTML.
+ */
+function fromBuiltLibrary(file: { templates: Record<string, Doc>; patterns: Record<string, string> }, info: TemplateInfo[], fileName: string): LibraryExport {
+  const lib: Lib = { templates: file.templates, patterns: file.patterns };
+  const known = info.map((t) => t.id).filter((id) => id in file.templates);
+  const ids = [...known, ...Object.keys(file.templates).filter((id) => !known.includes(id))];
+  const items = ids.map((id) => {
+    const t = info.find((x) => x.id === id);
+    return {
+      id,
+      name: t?.name ?? id,
+      use: t?.use ?? "",
+      html: rawRender(file.templates[id], file.patterns),
+      outline: trimOutline(toCompact(fromTemplate(id, lib))) as Compact,
+    };
+  });
+  return { format: "email-library/1", note: `Imported from ${fileName}`, items };
 }
 
 interface Draft {
@@ -223,8 +266,16 @@ export default function EmailLibraryPage() {
   const doImport = async (f: File | undefined) => {
     if (!f) return;
     try {
-      const file = JSON.parse(await f.text()) as LibraryExport;
-      if (file.format !== "email-library/1" || !Array.isArray(file.items)) throw new Error("This isn't an email library file.");
+      const raw = JSON.parse(await f.text()) as Partial<LibraryExport> & { templates?: Record<string, Doc>; patterns?: Record<string, string> };
+      let file: LibraryExport;
+      if (raw.format === "email-library/1" && Array.isArray(raw.items)) file = raw as LibraryExport;
+      else if (raw.templates && raw.patterns && typeof raw.templates === "object") {
+        try {
+          file = fromBuiltLibrary({ templates: raw.templates, patterns: raw.patterns }, templates, f.name);
+        } catch {
+          throw new Error("This library.json couldn't be read.");
+        }
+      } else throw new Error("This isn't an email library file.");
       if (!window.confirm(`Import ${file.items.length} templates from "${f.name}" as a new active version?`)) return;
       const r = await importM.mutateAsync({ ...file, note: file.note || `Imported from ${f.name}` });
       setNotice({ text: `Imported as version ${r.version}.` });
