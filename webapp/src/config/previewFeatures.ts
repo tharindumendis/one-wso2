@@ -125,7 +125,13 @@ export type PreviewFeature =
    * under Me → Performance, and the 360° evidence in the Lead View. Held back
    * until the PAR backend's structured 360 endpoints are deployed.
    */
-  | "par2";
+  | "par2"
+  /**
+   * Marketing Ops' AI tools: Marketing Admin → AI Usage (its rail entry and
+   * the `/marketing-ops/admin/ai-usage` route), and the Email Builder next.
+   * Held back until the MOP AI backend is live in production.
+   */
+  | "emailBuilder";
 
 /**
  * Whether a preview feature should be shown.

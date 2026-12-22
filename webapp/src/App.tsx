@@ -150,6 +150,7 @@ import EventsSettingsPage from "@features/marketing-ops/admin/pages/EventsSettin
 import EventsNotificationsPage from "@features/marketing-ops/admin/pages/EventsNotificationsPage";
 import MarketingAdminRoute from "@features/marketing-ops/components/MarketingAdminRoute";
 import PostBuilderPage from "@features/marketing-ops/design-studio/pages/PostBuilderPage";
+import AiUsagePage from "@features/marketing-ops/admin/pages/AiUsagePage";
 import MarketingCalendarPage from "@features/marketing-ops/marketing-calendar/pages/MarketingCalendarPage";
 import { marketingCalendarViewRoutes } from "@features/marketing-ops/marketing-calendar/routes";
 import {
@@ -1071,6 +1072,9 @@ export default function App() {
             <Route path="pardot" element={<EmailWorkbenchSettingsPage />} />
             <Route path="events" element={<EventsSettingsPage />} />
             <Route path="events-notifications" element={<EventsNotificationsPage />} />
+            {/* AI Usage — every Claude call by person and tool. Held back by the
+                `emailBuilder` preview flag. */}
+            {isPreviewEnabled("emailBuilder") && <Route path="ai-usage" element={<AiUsagePage />} />}
           </Route>
           {/* Events → Lead Import. Held back by the `eventsLeadImport` preview flag. */}
           {isPreviewEnabled("eventsLeadImport") && (

@@ -1045,6 +1045,11 @@ export const marketingOpsServiceUrls = {
     `${marketingOpsBackendUrl}/api/design-studio/background-images/${encodeURIComponent(id)}/thumbnail`,
   designStudioBackgroundImageFile: (id: string) =>
     `${marketingOpsBackendUrl}/api/design-studio/background-images/${encodeURIComponent(id)}/image`,
+  // Platform: every Claude call any Marketing Ops tool makes (admin only).
+  aiUsage: `${marketingOpsBackendUrl}/api/ai-usage`,
+  // Every AI tool's chat: /tools (what the caller may use, and the models), /chat
+  // (server-sent events), /sessions?tool= (the caller's stored threads).
+  aiChat: `${marketingOpsBackendUrl}/api/ai`,
 
   // ---- email workbench -------------------------------------------------------
   //

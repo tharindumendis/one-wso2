@@ -420,6 +420,19 @@ export const MARKETING_OPS_APPS: readonly MenuApp[] = [
         requires: ["admin"],
         path: "/marketing-ops/admin/events-notifications",
       },
+      // Platform: every Claude call any Marketing Ops tool makes, by person and
+      // tool. Hidden until the `emailBuilder` preview flag is on.
+      ...(isPreviewEnabled("emailBuilder")
+        ? [
+            {
+              id: "mops-admin-ai-usage",
+              label: "AI Usage",
+              desc: "Every AI call by person and tool: tokens and estimated cost.",
+              requires: ["admin" as const],
+              path: "/marketing-ops/admin/ai-usage",
+            },
+          ]
+        : []),
     ],
   },
 ];
