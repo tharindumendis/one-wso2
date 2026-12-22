@@ -29,6 +29,7 @@ import {
   ListItemText,
   Menu,
   MenuItem,
+  Select,
   Stack,
   ToggleButton,
   ToggleButtonGroup,
@@ -429,11 +430,35 @@ export function AiChat({
               </>
             )}
             <Box sx={{ flex: 1 }} />
-            {chat.usage.calls > 0 && (
-              <Typography variant="caption" color="text.secondary" sx={{ mr: 1, whiteSpace: "nowrap" }}>
-                {chat.usage.calls} AI call{chat.usage.calls === 1 ? "" : "s"} · ${chat.usage.usd.toFixed(3)}
-              </Typography>
-            )}
+            <Stack direction="row" sx={{ alignItems: "center", gap: 1.5, pr: 1 }}>
+              {chat.usage.calls > 0 && (
+                <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
+                  {chat.usage.calls} AI call{chat.usage.calls === 1 ? "" : "s"} · ${chat.usage.usd.toFixed(3)}
+                </Typography>
+              )}
+              {chat.models.length > 1 && chat.model && (
+                <Select
+                  size="small"
+                  variant="standard"
+                  disableUnderline
+                  value={chat.model}
+                  disabled={busy}
+                  onChange={(e) => chat.setModel(String(e.target.value))}
+                  inputProps={{ "aria-label": "Model" }}
+                  sx={{
+                    fontSize: 12,
+                    "& .MuiSelect-select": { py: 0.25, color: "text.secondary" },
+                    "& .MuiSelect-icon": { color: "text.secondary" },
+                  }}
+                >
+                  {chat.models.map((m) => (
+                    <MenuItem key={m.id} value={m.id} sx={{ fontSize: 13 }}>
+                      {m.name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              )}
+            </Stack>
             {busy ? (
               <Tooltip title="Stop">
                 <IconButton size="small" onClick={chat.stop} sx={{ bgcolor: "text.primary", color: "background.paper", "&:hover": { bgcolor: "text.secondary" } }}>

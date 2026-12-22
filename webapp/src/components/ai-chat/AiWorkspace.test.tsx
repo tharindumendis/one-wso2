@@ -27,9 +27,14 @@ const chat = vi.hoisted(() => ({
   send: vi.fn(),
   say: vi.fn(),
   markApplied: vi.fn(),
+  models: [] as { id: string; name: string }[],
+  setModel: vi.fn(),
 }));
 vi.mock("./useAiChat", () => ({
   useAiChat: () => ({
+    models: chat.models,
+    model: chat.models[0]?.id ?? null,
+    setModel: chat.setModel,
     messages: () => chat.shown,
     busy: null,
     usage: { calls: 0, usd: 0 },
@@ -120,10 +125,31 @@ beforeEach(() => {
   chat.send.mockReset();
   chat.say.mockReset();
   chat.markApplied.mockReset();
+  chat.models = [];
+  chat.setModel.mockReset();
   notices.length = 0;
 });
 
 describe("AiWorkspace", () => {
+  it("shows a model picker only when there are two models or more", async () => {
+    render(<Page />);
+    expect(screen.queryByRole("combobox", { name: "Model" })).toBeNull();
+  });
+
+  it("lets the person choose a model", async () => {
+    chat.models = [
+      { id: "claude-sonnet-5-5", name: "Sonnet 5.5" },
+      { id: "claude-haiku-5-5", name: "Haiku 5.5" },
+    ];
+    render(<Page />);
+    const user = userEvent.setup();
+    const picker = screen.getByRole("combobox", { name: "Model" });
+    expect(picker).toHaveTextContent("Sonnet 5.5");
+    await user.click(picker);
+    await user.click(await screen.findByRole("option", { name: "Haiku 5.5" }));
+    expect(chat.setModel).toHaveBeenCalledWith("claude-haiku-5-5");
+  });
+
   it("sends what the tool prepares, and applies the result as one undo step", async () => {
     render(<Page />);
     await type("shorter");

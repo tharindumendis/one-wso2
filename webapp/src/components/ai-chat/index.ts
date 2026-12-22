@@ -31,7 +31,7 @@ export {
 export { useWorkHistory, type ChangeOptions, type WorkHistory } from "./useWorkHistory";
 export { readImage, type WorkImage } from "./images";
 export { AiChat, type AiChatProps } from "./AiChat";
-export { useAiChat, type AiChatState, type UseAiChatOptions } from "./useAiChat";
+export { useAiChat, type AiChatState, type ChatModel, type UseAiChatOptions } from "./useAiChat";
 export { default as Markdown } from "./Markdown";
 export { parseFrames, readChatStream } from "./sse";
 export type * from "./types";

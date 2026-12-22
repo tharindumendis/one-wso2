@@ -19,6 +19,7 @@
 // to send and applies the result blocks (onBlock).
 
 import { useCallback, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { authedGet, authedPut, fetchWithReauth } from "@api/http";
 import { useAccessToken } from "@hooks/useAccessToken";
 import { readChatStream } from "./sse";
@@ -42,7 +43,18 @@ export interface UseAiChatOptions {
   url: string;
 }
 
+/** a model the person may choose (the server's AI_CHAT_MODELS) */
+export interface ChatModel {
+  id: string;
+  name: string;
+}
+
 export interface AiChatState {
+  /** the models to choose from; fewer than two: no choice is shown */
+  models: ChatModel[];
+  /** the model sent with each request, or null for each mode's own */
+  model: string | null;
+  setModel: (id: string) => void;
   messages: (mode: string) => ChatMessage[];
   /** the mode whose reply is on its way, or null */
   busy: string | null;
@@ -84,6 +96,26 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
   const [busy, setBusy] = useState<string | null>(null);
   const [usage, setUsage] = useState<ChatUsageTotal>({ calls: 0, usd: 0 });
   const abortRef = useRef<AbortController | null>(null);
+
+  // the models on offer, and the person's choice (kept per chat route in this browser)
+  const modelsQuery = useQuery({
+    queryKey: ["ai-chat-models", url],
+    queryFn: async () =>
+      authedGet<{ models: ChatModel[]; default: string | null }>(`${url}/models`, await getAccessToken()),
+    staleTime: Infinity,
+    retry: false,
+  });
+  const models = modelsQuery.data?.models ?? [];
+  const storeKey = `ai-chat-model:${url}`;
+  const [chosen, setChosen] = useState<string | null>(() => localStorage.getItem(storeKey));
+  const model = models.some((m) => m.id === chosen) ? chosen : (modelsQuery.data?.default ?? null);
+  const setModel = useCallback(
+    (id: string) => {
+      setChosen(id);
+      localStorage.setItem(storeKey, id);
+    },
+    [storeKey],
+  );
 
   const update = useCallback((mode: string, fn: (t: Thread) => Thread) => {
     setThreads((all) => ({ ...all, [mode]: fn(all[mode] ?? { messages: [], sessionId: null }) }));
@@ -152,6 +184,7 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
               context: input.context,
               images: (input.images ?? []).map((i) => ({ media_type: i.media_type, data: i.data })),
               session_id: thread.sessionId,
+              ...(model ? { model } : {}),
             }),
             signal: ctrl.signal,
           },
@@ -213,7 +246,7 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
             },
       );
     },
-    [getAccessToken, patchMsg, update, url],
+    [getAccessToken, model, patchMsg, update, url],
   );
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
@@ -282,5 +315,5 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
 
   const messages = useCallback((mode: string) => threads[mode]?.messages ?? [], [threads]);
 
-  return { messages, busy, usage, send, stop, newChat, say, listSessions, openSession, rate, markApplied };
+  return { models, model, setModel, messages, busy, usage, send, stop, newChat, say, listSessions, openSession, rate, markApplied };
 }
