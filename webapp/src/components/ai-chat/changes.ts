@@ -145,6 +145,32 @@ export function overlaps(a: string, b: string): boolean {
   return a === b || a === "" || b === "" || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 }
 
+const join = (a: string, b: string) => (a === "" ? b : `${a}/${b}`);
+/** `path` is `ancestor` or lies inside it */
+const within = (path: string, ancestor: string) =>
+  ancestor === "" || path === ancestor || path.startsWith(`${ancestor}/`);
+
+/**
+ * Does an AI step meet something the person changed (one of `personPaths`)?
+ * - set, remove, move: the step's own path overlaps a changed one.
+ * - insert: only the list itself (or what holds it) changed. Typing in another item of
+ *   the list doesn't stop Claude adding one.
+ * - insert, move: the item it goes `after` was added, removed or replaced, or what holds it.
+ *   Editing inside that item doesn't count.
+ */
+export function meetsPerson(step: Step, personPaths: string[]): boolean {
+  const own =
+    step.op === "insert"
+      ? personPaths.some((p) => within(step.path, p))
+      : personPaths.some((p) => overlaps(p, step.path));
+  if (own) return true;
+  if ((step.op === "insert" || step.op === "move") && typeof step.after === "string") {
+    const anchor = join(step.op === "insert" ? step.path : parentOf(step.path), step.after);
+    return personPaths.some((p) => within(anchor, p));
+  }
+  return false;
+}
+
 export interface Applied<S> {
   state: S;
   /** the steps that were applied */
@@ -154,16 +180,16 @@ export interface Applied<S> {
 }
 
 /**
- * Apply a change to a copy of `state`. An AI change skips each step whose path overlaps
- * one of `personPaths` (the paths the person changed since the change's base). Throws
- * ChangeError when a step can't be applied; nothing is applied then.
+ * Apply a change to a copy of `state`. An AI change skips each step that meets one of
+ * `personPaths`, the paths the person changed since the change's base (see meetsPerson).
+ * Throws ChangeError when a step can't be applied; nothing is applied then.
  */
 export function applyChange<S>(state: S, change: Change, personPaths: string[] = []): Applied<S> {
   let root: unknown = structuredClone(state);
   const applied: Step[] = [];
   const skipped: Step[] = [];
   change.steps.forEach((step, n) => {
-    if (change.by === "ai" && personPaths.some((p) => overlaps(p, step.path))) {
+    if (change.by === "ai" && meetsPerson(step, personPaths)) {
       skipped.push(step);
       return;
     }

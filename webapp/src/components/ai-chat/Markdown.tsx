@@ -17,9 +17,9 @@
 import type { ReactNode } from "react";
 import { Box, Link, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@wso2/oxygen-ui";
 
-// Copied from ISAC's answer renderer (features/marketing-ops/isac/ask/Markdown.tsx),
-// with headings and numbered lists added. The model writes short prose: **bold**,
-// *italic*, `code`, [links](https://…), "- " bullets, "1. " steps and "## " headings.
+// The chat's answer renderer: React elements only, never raw HTML. The model writes
+// short prose: **bold**, *italic*, `code`, [links](https://…), "- " bullets, "1. "
+// steps and "## " headings.
 // A markdown table is rendered too, in case one slips through.
 
 function inline(text: string): ReactNode[] {

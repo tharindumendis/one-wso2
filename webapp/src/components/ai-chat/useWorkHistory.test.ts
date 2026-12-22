@@ -16,7 +16,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useWorkHistory } from "./useWorkHistory";
+import { MERGE_MS, useWorkHistory } from "./useWorkHistory";
 
 type W = { n: number };
 const clone = (w: W): W => ({ ...w });
@@ -55,7 +55,7 @@ describe("useWorkHistory", () => {
     const { result } = setup();
     act(() => result.current.change((w) => void (w.n = 1), { key: "t" }));
     act(() => result.current.change((w) => void (w.n = 2), { key: "t" }));
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(MERGE_MS + 1);
     act(() => result.current.change((w) => void (w.n = 3), { key: "t" }));
     act(() => result.current.undo());
     expect(result.current.work).toEqual({ n: 2 });
@@ -105,5 +105,25 @@ describe("useWorkHistory", () => {
     act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Z", ctrlKey: true, shiftKey: true })));
     expect(result.current.work).toEqual({ n: 1 });
     input.remove();
+  });
+
+  it("undoes on Ctrl/⌘ Z from the page or an iframe's document, but not while typing in a field", () => {
+    const { result } = setup();
+    act(() => result.current.change((w) => void (w.n = 1)));
+    act(() => result.current.change((w) => void (w.n = 2)));
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true })));
+    expect(result.current.work).toEqual({ n: 1 });
+
+    // a work area in an iframe: its key presses come through onKeyDown
+    const frame = document.implementation.createHTMLDocument("canvas");
+    frame.addEventListener("keydown", result.current.onKeyDown);
+    act(() => void frame.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, shiftKey: true, bubbles: true })));
+    expect(result.current.work).toEqual({ n: 2 });
+
+    const input = frame.createElement("input");
+    frame.body.append(input);
+    act(() => void input.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })));
+    expect(result.current.work).toEqual({ n: 2 });
+    frame.removeEventListener("keydown", result.current.onKeyDown);
   });
 });

@@ -18,7 +18,7 @@
 // stop, new chat, stored threads (Recent chats) and ratings. The tool only builds what
 // to send and applies the result blocks (onBlock).
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { authedGet, authedPut, fetchWithReauth } from "@api/http";
 import { useAccessToken } from "@hooks/useAccessToken";
 import { readChatStream } from "./sse";
@@ -94,6 +94,8 @@ export function useAiChat({ url, tool }: UseAiChatOptions): AiChatState {
   const [busy, setBusy] = useState<string | null>(null);
   const [usage, setUsage] = useState<ChatUsageTotal>({ calls: 0, usd: 0 });
   const abortRef = useRef<AbortController | null>(null);
+  // leaving the page stops a reply on its way (and the Claude call behind it)
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   // the models on offer, and the person's choice (kept per tool in this browser)
   const tools = useAiTools(url);
@@ -188,6 +190,7 @@ export function useAiChat({ url, tool }: UseAiChatOptions): AiChatState {
           failure = await errorMessage(res);
         } else {
           const end = await readChatStream(res, (e) => {
+            if (ctrl.signal.aborted) return; // stopped: what's still buffered changes nothing
             if (e.type === "token") {
               text += e.text;
               if (!flushTimer) flushTimer = setTimeout(flush, 50);
@@ -272,6 +275,9 @@ export function useAiChat({ url, tool }: UseAiChatOptions): AiChatState {
 
   const openSession = useCallback<AiChatState["openSession"]>(
     async (mode, id) => {
+      // a reply still coming in belongs to the chat being left: stop it, so it can't
+      // write its thread over this one or change the work
+      if (busy === mode) abortRef.current?.abort();
       const s = await authedGet<ChatSession>(
         `${url}/sessions/${encodeURIComponent(id)}?tool=${encodeURIComponent(tool)}`,
         await getAccessToken(),
@@ -291,7 +297,7 @@ export function useAiChat({ url, tool }: UseAiChatOptions): AiChatState {
       });
       update(mode, () => ({ messages, sessionId: s.id }));
     },
-    [getAccessToken, tool, update, url],
+    [busy, getAccessToken, tool, update, url],
   );
 
   const rate = useCallback<AiChatState["rate"]>(

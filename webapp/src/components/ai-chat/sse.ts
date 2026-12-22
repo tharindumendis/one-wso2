@@ -15,7 +15,7 @@
 // under the License.
 
 // Reading the shared AI chat's server-sent events: `data: {json}` frames separated by a
-// blank line. Same framing as ISAC's askStream.ts. A stream that ends without `done` or
+// blank line (other lines, such as `event:` or comments, are ignored). A stream that ends without `done` or
 // `error` is reported as "incomplete" (a gateway or network cut), never as success.
 
 import type { ChatEvent } from "./types";

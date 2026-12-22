@@ -35,6 +35,12 @@ describe("parseFrames", () => {
     expect(rest).toBe('data: {"type":"tok');
   });
 
+  it("joins a frame's data lines, and ignores event, id and comment lines", () => {
+    const { events } = parseFrames(': keep-alive\nevent: message\nid: 7\ndata: {"type":"token",\ndata: "text":"a"}\n\n');
+    expect(events).toEqual([{ type: "token", text: "a" }]);
+    expect(parseFrames(": ping\n\n").events).toEqual([]);
+  });
+
   it("accepts CRLF framing and skips a malformed frame", () => {
     const { events } = parseFrames('data: nope\r\n\r\ndata: {"type":"done","text":""}\r\n\r\n');
     expect(events.map((e) => e.type)).toEqual(["done"]);
@@ -46,6 +52,25 @@ describe("readChatStream", () => {
     const seen: string[] = [];
     const end = await readChatStream(
       streamOf(['data: {"type":"tok', 'en","text":"a"}\n\n', 'data: {"type":"done","text":"a"}\n\n']),
+      (e) => seen.push(e.type),
+    );
+    expect(seen).toEqual(["token", "done"]);
+    expect(end).toBe("done");
+  });
+
+  it("reads a last frame with no blank line after it", async () => {
+    const seen: string[] = [];
+    const end = await readChatStream(streamOf(['data: {"type":"token","text":"a"}\n\n', 'data: {"type":"done","text":"a"}']), (e) =>
+      seen.push(e.type),
+    );
+    expect(seen).toEqual(["token", "done"]);
+    expect(end).toBe("done");
+  });
+
+  it("joins a CRLF split between two chunks", async () => {
+    const seen: string[] = [];
+    const end = await readChatStream(
+      streamOf(['data: {"type":"token","text":"a"}\r\n\r', '\ndata: {"type":"done","text":"a"}\r', "\n\r\n"]),
       (e) => seen.push(e.type),
     );
     expect(seen).toEqual(["token", "done"]);

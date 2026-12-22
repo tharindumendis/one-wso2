@@ -47,12 +47,19 @@ export interface WorkHistory<W> {
   redo: () => void;
   /** back to the work as it was at the last fresh start (one undo step) */
   restart: () => void;
+  /**
+   * The Ctrl/⌘ Z and Shift Z handler. It listens on the page's window already; a tool
+   * whose work area is an iframe adds it to the iframe's document too, since key
+   * presses there don't reach the page.
+   */
+  onKeyDown: (e: KeyboardEvent) => void;
 }
 
 const LIMIT = 100;
 
 type Entry<W> = { w: W; label?: string };
-const MERGE_MS = 2500;
+/** edits with the same key closer together than this are one undo step */
+export const MERGE_MS = 2500;
 
 /** clone: a deep copy of the work, a stable function (e.g. imported). keys: Ctrl/⌘ Z and Shift Z (default on). */
 export function useWorkHistory<W>(clone: (w: W) => W, opts: { keys?: boolean } = {}): WorkHistory<W> {
@@ -134,19 +141,25 @@ export function useWorkHistory<W>(clone: (w: W) => W, opts: { keys?: boolean } =
 
   const current = useCallback(() => ref.current, []);
 
-  const keys = opts.keys ?? true;
-  useEffect(() => {
-    if (!keys) return;
-    const k = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || t?.closest?.("input, textarea")) return;
+  // typing in a field keeps the field's own undo
+  const onKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+      if (t?.isContentEditable || t?.closest?.("input, textarea")) return;
       e.preventDefault();
       if (e.shiftKey) redo();
       else undo();
-    };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [keys, undo, redo]);
+    },
+    [undo, redo],
+  );
+
+  const keys = opts.keys ?? true;
+  useEffect(() => {
+    if (!keys) return;
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [keys, onKeyDown]);
 
   return {
     work,
@@ -162,5 +175,6 @@ export function useWorkHistory<W>(clone: (w: W) => W, opts: { keys?: boolean } =
     undo,
     redo,
     restart,
+    onKeyDown,
   };
 }

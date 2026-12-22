@@ -77,6 +77,41 @@ describe("applyChange", () => {
     const mine = applyChange(email(), { by: "person", label: "x", steps }, ["sections/s1"]);
     expect(mine.skipped).toEqual([]);
   });
+
+  it("skips a move after an item the person removed, and keeps the rest of the change", () => {
+    const before = email();
+    before.sections[0].blocks.push({ id: "b2", t: "text" });
+    const live = structuredClone(before);
+    live.sections[0].blocks = live.sections[0].blocks.filter((b) => b.id !== "b2");
+    const r = applyChange(
+      live,
+      ai({ op: "set", path: "preheader", value: "AI" }, { op: "move", path: "sections/s1/blocks/b1", after: "b2" }),
+      diffPaths(before, live),
+    );
+    expect(r.skipped.map((s) => s.op)).toEqual(["move"]);
+    expect(r.state.preheader).toBe("AI");
+    // an insert after the removed item is skipped the same way
+    const ins = applyChange(live, ai({ op: "insert", path: "sections/s1/blocks", after: "b2", value: { id: "n1", t: "text" } }), [
+      "sections/s1/blocks/b2",
+    ]);
+    expect(ins.skipped).toHaveLength(1);
+  });
+
+  it("still inserts into a list when the person typed in another item of it", () => {
+    const steps: Change["steps"] = [
+      { op: "insert", path: "sections/s1/blocks", after: "b1", value: { id: "n1", t: "text", text: "AI" } },
+      { op: "move", path: "sections/s2", after: "s3" },
+    ];
+    // typing in b1 (the anchor) or in s3 (the anchor) doesn't stop either step
+    const r = applyChange(email(), ai(...steps), ["sections/s1/blocks/b1/text", "sections/s3/kind"]);
+    expect(r.skipped).toEqual([]);
+    expect(r.state.sections[0].blocks.map((b) => b.id)).toEqual(["b1", "n1"]);
+    expect(r.state.sections.map((s) => s.id)).toEqual(["s1", "s3", "s2"]);
+    // replacing the list itself, or the section holding it, does
+    expect(applyChange(email(), ai(steps[0]), ["sections/s1"]).skipped).toHaveLength(1);
+    // editing inside the moved item does too
+    expect(applyChange(email(), ai(steps[1]), ["sections/s2/kind"]).skipped).toHaveLength(1);
+  });
 });
 
 describe("paths", () => {
