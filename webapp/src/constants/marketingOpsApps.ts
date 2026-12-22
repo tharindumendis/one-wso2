@@ -427,7 +427,7 @@ export const MARKETING_OPS_APPS: readonly MenuApp[] = [
             {
               id: "mops-admin-ai-usage",
               label: "AI Usage",
-              desc: "Every AI call by person and tool: tokens and estimated cost.",
+              desc: "AI chat calls by person and tool: tokens and estimated cost.",
               requires: ["admin" as const],
               path: "/marketing-ops/admin/ai-usage",
             },

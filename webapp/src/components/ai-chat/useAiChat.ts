@@ -290,7 +290,7 @@ export function useAiChat({ url, tool }: UseAiChatOptions): AiChatState {
           id: nextId(),
           role: "assistant",
           text: t.text || "…",
-          turn: i,
+          turn: t.n ?? i,
           rating: t.rating,
           block: b ? { kind: b.kind, data: b.data } : undefined,
         });

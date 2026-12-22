@@ -142,6 +142,16 @@ describe("useAiChat", () => {
     expect(sentBody(1).session_id).toBe("s2");
   });
 
+  it("rates a reopened turn by its stored number, which stays put when older turns are trimmed", async () => {
+    http.authedGet.mockResolvedValueOnce({ id: "s2", turns: [{ prompt: "p", text: "Kept", blocks: [], rating: null, n: 7 }] });
+    http.authedPut.mockResolvedValueOnce({});
+    const { result } = setup();
+    await act(() => result.current.openSession("edit", "s2"));
+    const reply = result.current.messages("edit")[1];
+    await act(() => result.current.rate("edit", reply.id, "up"));
+    expect(http.authedPut.mock.calls[0][0]).toContain("/sessions/s2/turns/7/rating");
+  });
+
   it("stops the reply when the page goes away", async () => {
     const live = liveReply();
     http.fetchWithReauth.mockImplementationOnce(live.respond);

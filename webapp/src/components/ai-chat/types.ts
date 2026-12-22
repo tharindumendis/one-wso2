@@ -84,7 +84,7 @@ export interface ChatMessage {
   bad?: boolean;
   applied?: boolean;
   checks?: string;
-  /** the turn index in the stored thread (for ratings) */
+  /** the turn's number in the stored thread (for ratings) */
   turn?: number;
   rating?: "up" | "down" | null;
   /** the result block of this reply, kept to apply it again from a reopened thread */
@@ -157,6 +157,8 @@ export interface StoredTurn {
   text: string;
   blocks: { kind: string; data?: unknown; dropped?: boolean }[];
   rating: "up" | "down" | null;
+  /** the turn's number: it stays the same when older turns are trimmed */
+  n?: number;
 }
 
 export interface ChatSession extends Omit<ChatSessionSummary, "turn_count"> {
