@@ -28,7 +28,7 @@
  * byte-for-byte identical to the original file.
  */
 
-export interface Leaf { k: string; p: string; v: string[]; /** image shown width in px (image blocks), when changed */ size?: number }
+export interface Leaf { k: string; p: string; v: string[]; /** image shown width in px (image blocks), when changed */ size?: number; id?: string }
 /** Blocks with one picture whose size can be changed. */
 export const SIZABLE = new Set(["badge", "banner", "logo", "image", "signature-photo"]);
 /** The picture's width as the template draws it. */
@@ -59,8 +59,9 @@ function sizeImg(h: string, size: number): string {
   });
 }
 export interface ListItem { pos?: string; p?: string; v: string[] }
-export interface List { k: string; head: string; foot: string; tail: string; items: ListItem[]; fam?: Record<string, string> }
-export interface Container { k: string; shell: string; blocks: Block[] }
+export interface List { k: string; head: string; foot: string; tail: string; items: ListItem[]; fam?: Record<string, string>; id?: string }
+/** a section, or a block that holds blocks. `id` (sections and blocks) names it in AI change paths: see ensureIds */
+export interface Container { k: string; shell: string; blocks: Block[]; id?: string }
 export type Block = Leaf | List | Container;
 export interface Doc {
   base: string;
@@ -580,8 +581,8 @@ export function textEditable(html: string, ctx: "default" | "plain" | "title" = 
 
 /* ---------------- compact form (what the AI reads and writes) ---------------- */
 
-export interface CBlock { t: string; [field: string]: unknown }
-export interface CSection { kind: string; blocks: CBlock[] }
+export interface CBlock { id?: string; t: string; [field: string]: unknown }
+export interface CSection { id?: string; kind: string; blocks: CBlock[] }
 export interface Compact { base: string; preheader?: string; sections: CSection[]; company?: Company; chrome?: Chrome }
 
 const ctxFor = (section: string, f: FieldSpec): "default" | "plain" | "title" =>
@@ -595,20 +596,58 @@ function leafToC(b: Leaf | ListItem, specs: FieldSpec[], section: string): Recor
 }
 
 function blockToC(b: Block, section: string): CBlock {
-  if (isContainer(b)) return { t: b.k, blocks: b.blocks.map((x) => blockToC(x, b.k)) };
+  const id = b.id ? { id: b.id } : {};
+  if (isContainer(b)) return { ...id, t: b.k, blocks: b.blocks.map((x) => blockToC(x, b.k)) };
   const spec = KINDS[b.k];
-  if (isList(b)) return { t: b.k, items: b.items.map((it) => leafToC(it, spec?.item || [], section)) };
-  if (b.k === "html") return { t: "html", html: (b as Leaf).v[0] || "" };
-  if (b.k === "form") return { t: "form", ...(formOf(b) || {}) };
-  if (!spec || !spec.fields.length) return { t: b.k };
-  return { t: b.k, ...leafToC(b, spec.fields, section), ...((b as Leaf).size ? { size: (b as Leaf).size } : {}) };
+  if (isList(b)) return { ...id, t: b.k, items: b.items.map((it) => leafToC(it, spec?.item || [], section)) };
+  if (b.k === "html") return { ...id, t: "html", html: (b as Leaf).v[0] || "" };
+  if (b.k === "form") return { ...id, t: "form", ...(formOf(b) || {}) };
+  if (!spec || !spec.fields.length) return { ...id, t: b.k };
+  return { ...id, t: b.k, ...leafToC(b, spec.fields, section), ...((b as Leaf).size ? { size: (b as Leaf).size } : {}) };
 }
 
+/**
+ * Give every section ("s1", "s2", …) and block ("b1", …) an id, in place, and a new one
+ * to a copy whose id is already taken (a duplicated block). Ids are what AI change
+ * paths name ("sections/s2/blocks/b7/text"), so they stay with a section or block
+ * while it is edited, moved or reordered; nothing renders them.
+ */
+export function ensureIds(doc: Doc): Doc {
+  const seen = new Set<string>();
+  let top = 0;
+  const num = (id: string | undefined) => +(/^[sb](\d+)$/.exec(id || "")?.[1] || 0);
+  const walk = (c: Container) =>
+    c.blocks.forEach((b) => {
+      top = Math.max(top, num(b.id));
+      if (isContainer(b)) walk(b);
+    });
+  doc.sections.forEach((s) => {
+    top = Math.max(top, num(s.id));
+    walk(s);
+  });
+  const give = (x: { id?: string }, prefix: string) => {
+    if (!x.id || seen.has(x.id)) x.id = `${prefix}${++top}`;
+    seen.add(x.id);
+  };
+  const walkGive = (c: Container) =>
+    c.blocks.forEach((b) => {
+      give(b, "b");
+      if (isContainer(b)) walkGive(b);
+    });
+  doc.sections.forEach((s) => {
+    give(s, "s");
+    walkGive(s);
+  });
+  return doc;
+}
+
+/** The email as the AI reads and writes it. Gives the doc its ids first (ensureIds), in place. */
 export function toCompact(doc: Doc): Compact {
+  ensureIds(doc);
   return {
     base: doc.base,
     ...(doc.preheader.length ? { preheader: htmlToText(doc.preheader[0]).trim() } : {}),
-    sections: doc.sections.map((s) => ({ kind: s.k, blocks: s.blocks.map((b) => blockToC(b, s.k)) })),
+    sections: doc.sections.map((s) => ({ id: s.id, kind: s.k, blocks: s.blocks.map((b) => blockToC(b, s.k)) })),
     ...(doc.company && Object.values(doc.company).some((v) => (v || "").trim()) ? { company: doc.company } : {}),
     ...(doc.chrome && (doc.chrome.voHide || doc.chrome.voLabel != null || Object.keys(doc.chrome.foot || {}).length) ? { chrome: doc.chrome } : {}),
   };
@@ -650,10 +689,15 @@ export function fromCompact(c: Compact, lib: Lib, prev?: Doc): Doc {
   for (const cs of c.sections || []) {
     if (cs.kind === "custom") {
       // an AI design: rows of HTML, kept as written (sanitized when it was made)
-      doc.sections.push(buildContainer("custom", { k: "custom", shell: "custom-shell:x", blocks: [] }, cs.blocks || [], lib, base));
+      const prevCustom = start.sections.find((s) => s.k === "custom" && !!cs.id && s.id === cs.id);
+      const sec = buildContainer("custom", prevCustom ?? { k: "custom", shell: "custom-shell:x", blocks: [] }, cs.blocks || [], lib, base);
+      if (cs.id) sec.id = cs.id;
+      doc.sections.push(sec);
       continue;
     }
-    const si = start.sections.findIndex((s, i) => s.k === cs.kind && !used.has(i));
+    // the section with the same id first, else the next unused one of the same kind
+    const byId = cs.id ? start.sections.findIndex((s, i) => s.id === cs.id && s.k === cs.kind && !used.has(i)) : -1;
+    const si = byId >= 0 ? byId : start.sections.findIndex((s, i) => s.k === cs.kind && !used.has(i));
     let shellSrc: Container | undefined = si >= 0 ? start.sections[si] : undefined;
     if (si >= 0) used.add(si);
     if (!shellSrc) {
@@ -663,9 +707,11 @@ export function fromCompact(c: Compact, lib: Lib, prev?: Doc): Doc {
       }
     }
     if (!shellSrc) continue;
-    doc.sections.push(buildContainer(cs.kind, shellSrc, cs.blocks || [], lib, base));
+    const sec = buildContainer(cs.kind, shellSrc, cs.blocks || [], lib, base);
+    if (cs.id) sec.id = cs.id;
+    doc.sections.push(sec);
   }
-  return doc;
+  return ensureIds(doc);
 }
 
 function buildContainer(kind: string, src: Container, cblocks: CBlock[], lib: Lib, base: string): Container {
@@ -674,7 +720,8 @@ function buildContainer(kind: string, src: Container, cblocks: CBlock[], lib: Li
   cblocks.forEach((cb, idx) => {
     if (!cb || typeof cb.t !== "string") return;
     if (cb.t === "html") {
-      if (typeof cb.html === "string" && cb.html.trim()) out.blocks.push({ k: "html", p: "html:x", v: [cb.html] });
+      if (typeof cb.html === "string" && cb.html.trim())
+        out.blocks.push({ k: "html", p: "html:x", v: [cb.html], ...(typeof cb.id === "string" ? { id: cb.id } : {}) });
       return;
     }
     if (cb.t === "form") {
@@ -683,11 +730,17 @@ function buildContainer(kind: string, src: Container, cblocks: CBlock[], lib: Li
       if (pi >= 0) usedPrev.add(pi);
       const spec = normalizeForm(cb, pi >= 0 ? formOf(src.blocks[pi] as Leaf) || undefined : undefined);
       const btn = spec ? formButton(spec, kind, lib) : null; // a form becomes a button to the survey
-      if (btn) out.blocks.push(btn);
+      if (btn) out.blocks.push(typeof cb.id === "string" ? { ...btn, id: cb.id } : btn);
       return;
     }
-    // previous block of the same kind: same index first, else the next unused one
-    const pi = src.blocks[idx]?.k === cb.t && !usedPrev.has(idx) ? idx : src.blocks.findIndex((b, i) => b.k === cb.t && !usedPrev.has(i));
+    // previous block of the same kind: the same id first, then the same index, else the next unused one
+    const byId = cb.id ? src.blocks.findIndex((b, i) => b.id === cb.id && b.k === cb.t && !usedPrev.has(i)) : -1;
+    const pi =
+      byId >= 0
+        ? byId
+        : src.blocks[idx]?.k === cb.t && !usedPrev.has(idx)
+          ? idx
+          : src.blocks.findIndex((b, i) => b.k === cb.t && !usedPrev.has(i));
     const prevB = pi >= 0 ? src.blocks[pi] : undefined;
     if (pi >= 0) usedPrev.add(pi);
     let b: Block | null = prevB ? clone(prevB) : newBlock(cb.t, kind, base, lib);
@@ -716,6 +769,7 @@ function buildContainer(kind: string, src: Container, cblocks: CBlock[], lib: Li
         else if (cb.size === null || cb.size === 0) delete (b as Leaf).size;
       }
     }
+    if (typeof cb.id === "string") b.id = cb.id;
     out.blocks.push(b);
   });
   return out;

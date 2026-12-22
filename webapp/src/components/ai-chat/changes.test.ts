@@ -17,12 +17,14 @@
 import { describe, expect, it } from "vitest";
 import { applyChange, ChangeError, diffPaths, matchPath, overlaps, type Change } from "./changes";
 
-const email = () => ({
+type TestBlock = { id: string; t: string; text?: string };
+
+const email = (): { base: string; preheader: string; sections: { id: string; kind: string; blocks: TestBlock[] }[] } => ({
   base: "generic",
   preheader: "Hi",
   sections: [
     { id: "s1", kind: "hero", blocks: [{ id: "b1", t: "title", text: "Old" }] },
-    { id: "s2", kind: "text", blocks: [] as { id: string; t: string }[] },
+    { id: "s2", kind: "text", blocks: [] },
     { id: "s3", kind: "quote", blocks: [] },
   ],
 });
