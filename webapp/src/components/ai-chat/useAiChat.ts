@@ -19,10 +19,10 @@
 // to send and applies the result blocks (onBlock).
 
 import { useCallback, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { authedGet, authedPut, fetchWithReauth } from "@api/http";
 import { useAccessToken } from "@hooks/useAccessToken";
 import { readChatStream } from "./sse";
+import { useAiTools, type ChatModel } from "./useAiTools";
 import type {
   BlockOutcome,
   ChatBlock,
@@ -39,15 +39,13 @@ interface Thread {
 }
 
 export interface UseAiChatOptions {
-  /** the chat route, e.g. marketingOpsServiceUrls.emailBuilderChat */
+  /** the AI routes, marketingOpsServiceUrls.aiChat (/api/ai) */
   url: string;
+  /** the tool's id on the server, e.g. "email_builder" */
+  tool: string;
 }
 
-/** a model the person may choose (the server's AI_CHAT_MODELS) */
-export interface ChatModel {
-  id: string;
-  name: string;
-}
+export type { ChatModel };
 
 export interface AiChatState {
   /** the models to choose from; fewer than two: no choice is shown */
@@ -88,7 +86,7 @@ async function errorMessage(res: Response): Promise<string> {
   return `Claude could not answer (HTTP ${res.status}). Try again.`;
 }
 
-export function useAiChat({ url }: UseAiChatOptions): AiChatState {
+export function useAiChat({ url, tool }: UseAiChatOptions): AiChatState {
   const getAccessToken = useAccessToken();
   const [threads, setThreads] = useState<Record<string, Thread>>({});
   const threadsRef = useRef(threads);
@@ -97,18 +95,12 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
   const [usage, setUsage] = useState<ChatUsageTotal>({ calls: 0, usd: 0 });
   const abortRef = useRef<AbortController | null>(null);
 
-  // the models on offer, and the person's choice (kept per chat route in this browser)
-  const modelsQuery = useQuery({
-    queryKey: ["ai-chat-models", url],
-    queryFn: async () =>
-      authedGet<{ models: ChatModel[]; default: string | null }>(`${url}/models`, await getAccessToken()),
-    staleTime: Infinity,
-    retry: false,
-  });
-  const models = modelsQuery.data?.models ?? [];
-  const storeKey = `ai-chat-model:${url}`;
+  // the models on offer, and the person's choice (kept per tool in this browser)
+  const tools = useAiTools(url);
+  const models = tools.data?.models ?? [];
+  const storeKey = `ai-chat-model:${tool}`;
   const [chosen, setChosen] = useState<string | null>(() => localStorage.getItem(storeKey));
-  const model = models.some((m) => m.id === chosen) ? chosen : (modelsQuery.data?.default ?? null);
+  const model = models.some((m) => m.id === chosen) ? chosen : (tools.data?.default_model ?? null);
   const setModel = useCallback(
     (id: string) => {
       setChosen(id);
@@ -172,12 +164,13 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
 
       try {
         const res = await fetchWithReauth(
-          url,
+          `${url}/chat`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
             // the server keeps the conversation: only the new message and the thread's id
             body: JSON.stringify({
+              tool,
               mode,
               prompt: input.text,
               attachment: input.attachment,
@@ -246,7 +239,7 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
             },
       );
     },
-    [getAccessToken, model, patchMsg, update, url],
+    [getAccessToken, model, patchMsg, tool, update, url],
   );
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
@@ -262,17 +255,20 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
   const listSessions = useCallback<AiChatState["listSessions"]>(
     async (mode) => {
       const r = await authedGet<{ sessions: ChatSessionSummary[] }>(
-        `${url}/sessions?mode=${encodeURIComponent(mode)}`,
+        `${url}/sessions?tool=${encodeURIComponent(tool)}&mode=${encodeURIComponent(mode)}`,
         await getAccessToken(),
       );
       return r.sessions;
     },
-    [getAccessToken, url],
+    [getAccessToken, tool, url],
   );
 
   const openSession = useCallback<AiChatState["openSession"]>(
     async (mode, id) => {
-      const s = await authedGet<ChatSession>(`${url}/sessions/${encodeURIComponent(id)}`, await getAccessToken());
+      const s = await authedGet<ChatSession>(
+        `${url}/sessions/${encodeURIComponent(id)}?tool=${encodeURIComponent(tool)}`,
+        await getAccessToken(),
+      );
       const messages: ChatMessage[] = [];
       s.turns.forEach((t, i) => {
         messages.push({ id: nextId(), role: "user", text: t.prompt, file: t.attachment?.name });
@@ -288,7 +284,7 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
       });
       update(mode, () => ({ messages, sessionId: s.id }));
     },
-    [getAccessToken, update, url],
+    [getAccessToken, tool, update, url],
   );
 
   const rate = useCallback<AiChatState["rate"]>(
@@ -298,14 +294,17 @@ export function useAiChat({ url }: UseAiChatOptions): AiChatState {
       if (!t?.sessionId || msg?.turn === undefined) return;
       patchMsg(mode, messageId, (m) => ({ ...m, rating }));
       try {
-        await authedPut(`${url}/sessions/${encodeURIComponent(t.sessionId)}/turns/${msg.turn}/rating`, await getAccessToken(), {
+        await authedPut(
+          `${url}/sessions/${encodeURIComponent(t.sessionId)}/turns/${msg.turn}/rating?tool=${encodeURIComponent(tool)}`,
+          await getAccessToken(),
+          {
           rating,
         });
       } catch {
         patchMsg(mode, messageId, (m) => ({ ...m, rating: msg.rating ?? null }));
       }
     },
-    [getAccessToken, patchMsg, url],
+    [getAccessToken, patchMsg, tool, url],
   );
 
   const markApplied = useCallback<AiChatState["markApplied"]>(

@@ -41,14 +41,14 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { describeError } from "@api/errors";
+import { aiToolLabel, useAiTools } from "@components/ai-chat";
+import { marketingOpsServiceUrls as urls } from "@config/apiConfig";
 import { MARKETING_OPS_EYEBROW } from "@constants/marketingOpsApps";
 import MarketingOpsShell from "../../components/MarketingOpsShell";
 import { useAiUsage, type AiUsageTotal } from "../../api/useAiUsage";
 
 const usd = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`;
 const num = (n: number) => n.toLocaleString();
-const FEATURE_LABELS: Record<string, string> = { email_builder: "Email Builder" };
-const featureLabel = (f: string) => FEATURE_LABELS[f] ?? f;
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -109,6 +109,9 @@ function Totals({ title, rows, label, onPick }: { title: string; rows: AiUsageTo
 }
 
 export default function AiUsagePage() {
+  // tool and mode names come from the server's list of AI tools; ids show for anything else
+  const aiTools = useAiTools(urls.aiChat);
+  const featureLabel = (f: string) => aiToolLabel(aiTools.data, f);
   const [email, setEmail] = useState("");
   const [feature, setFeature] = useState("");
   const [from, setFrom] = useState("");
@@ -245,7 +248,7 @@ export default function AiUsagePage() {
                         <TableCell sx={{ whiteSpace: "nowrap" }}>{new Date(r.occurred_at).toLocaleString()}</TableCell>
                         <TableCell>{r.actor_email ?? "(system)"}</TableCell>
                         <TableCell>{featureLabel(r.feature)}</TableCell>
-                        <TableCell>{r.task ?? ""}</TableCell>
+                        <TableCell>{r.task ? aiToolLabel(aiTools.data, r.feature, r.task) : ""}</TableCell>
                         <TableCell sx={{ whiteSpace: "nowrap" }}>{r.model ?? ""}</TableCell>
                         <TableCell align="right">{num(r.input_tokens + r.cache_write_tokens)}</TableCell>
                         <TableCell align="right">{num(r.cache_read_tokens)}</TableCell>

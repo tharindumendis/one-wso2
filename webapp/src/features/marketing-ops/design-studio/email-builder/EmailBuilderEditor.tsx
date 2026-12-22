@@ -458,7 +458,8 @@ export function EmailBuilderEditor() {
 
   /** The Email Builder as an AI tool: what each mode sends, and what its results do. */
   const emailTool: AiToolDef<Doc, Attached, SendMeta> = {
-    url: urls.emailBuilderChat,
+    id: "email_builder",
+    url: urls.aiChat,
     modes: MODES,
     files: {
       accept: ACCEPT,

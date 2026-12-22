@@ -68,7 +68,9 @@ export interface ApplyResult<W> extends BlockOutcome {
 }
 
 export interface AiToolDef<W, F = never, M = undefined> {
-  /** the tool's chat route on the server */
+  /** the tool's id on the server ("email_builder") */
+  id: string;
+  /** the AI routes, marketingOpsServiceUrls.aiChat (/api/ai) */
   url: string;
   modes: ChatModeDef[];
   files?: AiToolFiles<F>;
@@ -115,7 +117,7 @@ export function AiWorkspace<W, F = never, M = undefined>({
   emptyExtra,
   children,
 }: AiWorkspaceProps<W, F, M>) {
-  const chat = useAiChat({ url: tool.url });
+  const chat = useAiChat({ url: tool.url, tool: tool.id });
   const [files, setFiles] = useState<F[]>([]);
   const [images, setImages] = useState<WorkImage[]>([]);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);

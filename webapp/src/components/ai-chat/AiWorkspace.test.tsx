@@ -63,7 +63,8 @@ const textOf = (f: File) =>
 type Note = { name: string; body: string };
 
 const tool: AiToolDef<Work, Note, { asked: string }> = {
-  url: "/chat",
+  id: "test_tool",
+  url: "/ai",
   modes: [
     { id: "write", label: "Write", placeholder: "Ask for a change", streamed: true },
     { id: "check", label: "Check", placeholder: "Ask a question", streamed: true },

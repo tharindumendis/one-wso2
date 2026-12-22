@@ -1045,9 +1045,8 @@ export const marketingOpsServiceUrls = {
     `${marketingOpsBackendUrl}/api/design-studio/background-images/${encodeURIComponent(id)}/thumbnail`,
   designStudioBackgroundImageFile: (id: string) =>
     `${marketingOpsBackendUrl}/api/design-studio/background-images/${encodeURIComponent(id)}/image`,
-  // Design Studio → Email Builder: team templates, header/footer pairs and the AI
-  // chat (server-sent events; sessions are the caller's stored threads).
-  emailBuilderChat: `${marketingOpsBackendUrl}/api/design-studio/email-builder/chat`,
+  // Design Studio → Email Builder: team templates and header/footer pairs. Its AI
+  // chat is the shared aiChat route below, as the tool "email_builder".
   emailBuilderTemplates: `${marketingOpsBackendUrl}/api/design-studio/email-builder/templates`,
   emailBuilderTemplate: (id: string) =>
     `${marketingOpsBackendUrl}/api/design-studio/email-builder/templates/${encodeURIComponent(id)}`,
@@ -1059,6 +1058,9 @@ export const marketingOpsServiceUrls = {
     `${marketingOpsBackendUrl}/api/design-studio/email-builder/header-footers/${encodeURIComponent(id)}`,
   // Platform: every Claude call any Marketing Ops tool makes (admin only).
   aiUsage: `${marketingOpsBackendUrl}/api/ai-usage`,
+  // Every AI tool's chat: /tools (what the caller may use, and the models), /chat
+  // (server-sent events), /sessions?tool= (the caller's stored threads).
+  aiChat: `${marketingOpsBackendUrl}/api/ai`,
 
   // ---- email workbench -------------------------------------------------------
   //
