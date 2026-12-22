@@ -1045,6 +1045,17 @@ export const marketingOpsServiceUrls = {
     `${marketingOpsBackendUrl}/api/design-studio/background-images/${encodeURIComponent(id)}/thumbnail`,
   designStudioBackgroundImageFile: (id: string) =>
     `${marketingOpsBackendUrl}/api/design-studio/background-images/${encodeURIComponent(id)}/image`,
+  // Design Studio → Email Builder: team templates and header/footer pairs. Its AI
+  // chat is the shared aiChat route below, as the tool "email_builder".
+  emailBuilderTemplates: `${marketingOpsBackendUrl}/api/design-studio/email-builder/templates`,
+  emailBuilderTemplate: (id: string) =>
+    `${marketingOpsBackendUrl}/api/design-studio/email-builder/templates/${encodeURIComponent(id)}`,
+  emailBuilderPairs: `${marketingOpsBackendUrl}/api/design-studio/email-builder/header-footers`,
+  // The built-in template library: everyone reads the active version; admins
+  // check, publish, switch, export and import versions under /library/....
+  emailBuilderLibrary: `${marketingOpsBackendUrl}/api/design-studio/email-builder/library`,
+  emailBuilderPair: (id: string) =>
+    `${marketingOpsBackendUrl}/api/design-studio/email-builder/header-footers/${encodeURIComponent(id)}`,
   // Platform: every Claude call any Marketing Ops tool makes (admin only).
   aiUsage: `${marketingOpsBackendUrl}/api/ai-usage`,
   // Every AI tool's chat: /tools (what the caller may use, and the models), /chat

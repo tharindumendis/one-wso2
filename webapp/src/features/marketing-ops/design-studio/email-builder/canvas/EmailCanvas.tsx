@@ -77,6 +77,8 @@ interface Props {
   unlocked?: boolean;
   /** a click on a locked part */
   onLocked?: () => void;
+  /** key presses inside the canvas, which don't reach the page (the history's undo keys) */
+  onKey?: (e: KeyboardEvent) => void;
 }
 
 type Menu =
@@ -117,7 +119,7 @@ function domToHtml(el: HTMLElement, ctx: "default" | "plain" | "title", inAnchor
   return Array.from(el.childNodes).map(walk).join("").replace(/(<br>)+$/, "");
 }
 
-export function EmailCanvas({ doc, lib, rev, width, mode, onChange, unlocked = false, onLocked }: Props) {
+export function EmailCanvas({ doc, lib, rev, width, mode, onChange, unlocked = false, onLocked, onKey: onPageKey }: Props) {
   const unlockedRef = useRef(unlocked);
   unlockedRef.current = unlocked;
   const onLockedRef = useRef(onLocked);
@@ -138,6 +140,8 @@ export function EmailCanvas({ doc, lib, rev, width, mode, onChange, unlocked = f
   const editMode = mode === "edit";
 
   const fd = () => frame.current?.contentDocument || null;
+  const pageKey = useRef(onPageKey);
+  pageKey.current = onPageKey;
   const q = (sel: string) => fd()?.querySelector<HTMLElement>(sel) || null;
   const blockEl = (bid: string) => q(`[data-eb="${bid}"]`);
   const sectionEl = (s: string) => q(`[data-es="${s}"]`);
@@ -400,6 +404,8 @@ export function EmailCanvas({ doc, lib, rev, width, mode, onChange, unlocked = f
     d.addEventListener("input", onInput);
     d.addEventListener("focusout", onOut);
     d.addEventListener("keydown", onKey);
+    const toPage = (e: KeyboardEvent) => pageKey.current?.(e);
+    d.addEventListener("keydown", toPage);
     d.addEventListener("paste", onPaste);
     d.addEventListener("selectionchange", onSel);
     return () => {
@@ -408,6 +414,7 @@ export function EmailCanvas({ doc, lib, rev, width, mode, onChange, unlocked = f
       d.removeEventListener("input", onInput);
       d.removeEventListener("focusout", onOut);
       d.removeEventListener("keydown", onKey);
+      d.removeEventListener("keydown", toPage);
       d.removeEventListener("paste", onPaste);
       d.removeEventListener("selectionchange", onSel);
     };

@@ -83,6 +83,7 @@ const ITEM_CAPABILITY: Record<
   // Design Studio — backend/shared/access_map.yaml gates its router on the
   // `designstudio` group.
   "mops-design-studio-post-builder": "designstudio",
+  "mops-design-studio-email-builder": "designstudio",
   // Event Platform. The first two are its rail items — All Events opens for
   // either role so a shop user has a way in, and its route asks the same id,
   // so the two cannot disagree; the other two are the gate ids its tabs ask

@@ -325,6 +325,19 @@ export const MARKETING_OPS_APPS: readonly MenuApp[] = [
         requires: ["admin"],
         path: "/marketing-ops/design-studio/post-builder",
       },
+      // Same `designstudio` capability as Post Builder. Hidden until the
+      // `emailBuilder` preview flag is on.
+      ...(isPreviewEnabled("emailBuilder")
+        ? [
+            {
+              id: "mops-design-studio-email-builder",
+              label: "Email Builder",
+              desc: "Build a Choreo Labs email on a canvas, with Claude to fill, redesign or rebrand it.",
+              requires: ["admin" as const],
+              path: "/marketing-ops/design-studio/email-builder",
+            },
+          ]
+        : []),
     ],
   },
   {
@@ -421,9 +434,17 @@ export const MARKETING_OPS_APPS: readonly MenuApp[] = [
         path: "/marketing-ops/admin/events-notifications",
       },
       // Platform: every Claude call any Marketing Ops tool makes, by person and
-      // tool. Hidden until the `emailBuilder` preview flag is on.
+      // tool; and the Email Builder's built-in template library (its versions).
+      // Both hidden until the `emailBuilder` preview flag is on.
       ...(isPreviewEnabled("emailBuilder")
         ? [
+            {
+              id: "mops-admin-email-library",
+              label: "Email Library",
+              desc: "The Email Builder's built-in templates: add or replace one, switch versions.",
+              requires: ["admin" as const],
+              path: "/marketing-ops/admin/email-library",
+            },
             {
               id: "mops-admin-ai-usage",
               label: "AI Usage",

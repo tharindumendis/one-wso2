@@ -127,9 +127,10 @@ export type PreviewFeature =
    */
   | "par2"
   /**
-   * Marketing Ops' AI tools: Marketing Admin → AI Usage (its rail entry and
-   * the `/marketing-ops/admin/ai-usage` route), and the Email Builder next.
-   * Held back until the MOP AI backend is live in production.
+   * Marketing Ops → Design Studio → Email Builder, and Marketing Admin → AI
+   * Usage: their rail entries, the `/marketing-ops/design-studio/email-builder`
+   * and `/marketing-ops/admin/ai-usage` routes. Held back until the MOP
+   * email-builder and AI usage backend is live in production.
    */
   | "emailBuilder";
 
