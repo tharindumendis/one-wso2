@@ -26,6 +26,7 @@ import { AiChat } from "./AiChat";
 import { useAiChat } from "./useAiChat";
 import { readImage, type WorkImage } from "./images";
 import type { WorkHistory } from "./useWorkHistory";
+import { applyChange, diffPaths, type Change } from "./changes";
 import type { BlockOutcome, ChatBlock, ChatMessage, ChatModeDef, SendInput } from "./types";
 
 /** Files the tool takes in the composer. Images are read here; other files by the tool. */
@@ -67,6 +68,19 @@ export interface ApplyResult<W> extends BlockOutcome {
   work?: W;
 }
 
+/** The tool's state for the AI (the AI tools contract): what is sent and changed, and back.
+ *  Applying a change, the skip rule and undo are the workspace's. */
+export interface AiStateAdapter<W, M = undefined> {
+  /** the state sent to the server and changed by steps (JSON, ids on list items) */
+  toState: (work: W) => unknown;
+  /** the work again, from a changed state and the work it was made from */
+  fromState: (state: unknown, prev: W) => W;
+  /** code's safety nets on Claude's change before it applies (e.g. rebranding its text) */
+  fixChange?: (change: Change) => Change;
+  /** once a change applied: notes shown under the reply, and screen updates */
+  applied?: (before: unknown, after: unknown, meta?: M) => string[];
+}
+
 export interface AiToolDef<W, F = never, M = undefined> {
   /** the tool's id on the server ("email_builder") */
   id: string;
@@ -80,6 +94,8 @@ export interface AiToolDef<W, F = never, M = undefined> {
   apply: (mode: string, block: ChatBlock, work: W, meta?: M) => ApplyResult<W>;
   /** whether a reply's result can be applied again (default: any result) */
   canApply?: (block: ChatBlock) => boolean;
+  /** the state, for modes with `state`: their `change` results are applied by the workspace */
+  state?: AiStateAdapter<W, M>;
 }
 
 /** What the workspace needs of the tool's work: to read it, and to change it. useWorkHistory
@@ -124,8 +140,35 @@ export function AiWorkspace<W, F = never, M = undefined>({
   const cfg = tool.files;
   const notice = useCallback((text: string, bad?: boolean) => onNotice?.(text, bad), [onNotice]);
 
+  /**
+   * Claude's change, applied to the work as it is now: steps on parts the person changed
+   * since the request (sent = the state then) are skipped. One labelled undo step.
+   */
+  const runChange = (data: Change, sent?: unknown, meta?: M): BlockOutcome => {
+    const adapter = tool.state;
+    const live = history.current();
+    if (!adapter || live === null) return { applied: false };
+    const change = adapter.fixChange ? adapter.fixChange(data) : data;
+    const now = adapter.toState(live);
+    const person = sent === undefined ? [] : diffPaths(sent, now);
+    let r;
+    try {
+      r = applyChange(now, change, person);
+    } catch (e) {
+      return { applied: false, checks: `This change no longer fits the work (${e instanceof Error ? e.message : String(e)}).` };
+    }
+    const skipped = r.skipped.length
+      ? `Left out ${r.skipped.length === 1 ? "1 step" : `${r.skipped.length} steps`} on parts you changed meanwhile.`
+      : "";
+    if (!r.applied.length) return { applied: false, checks: skipped || undefined };
+    history.replace(adapter.fromState(r.state, live), false, `Claude: ${change.label}`);
+    const notes = [...(adapter.applied?.(now, r.state, meta) ?? []), skipped].filter(Boolean);
+    return { applied: true, checks: notes.join("\n") || undefined };
+  };
+
   /** a result through the work's history, as the outcome shown under the reply */
-  const runApply = (m: string, block: ChatBlock, work: W, meta?: M): BlockOutcome => {
+  const runApply = (m: string, block: ChatBlock, work: W, meta?: M, sent?: unknown): BlockOutcome => {
+    if (block.kind === "change") return runChange(block.data as Change, sent, meta);
     const r = tool.apply(m, block, work, meta);
     if (r.work !== undefined) history.replace(r.work, false);
     return { applied: r.applied ?? (r.work !== undefined ? true : undefined), checks: r.checks };
@@ -143,7 +186,10 @@ export function AiWorkspace<W, F = never, M = undefined>({
     }
     setFiles([]);
     setImages([]);
-    void chat.send(mode, p.input, (b) => runApply(mode, b, work, p.meta));
+    const withState = tool.state && tool.modes.find((d) => d.id === mode)?.state;
+    const sent = withState ? tool.state!.toState(work) : undefined;
+    const input = sent === undefined ? p.input : { ...p.input, state: sent };
+    void chat.send(mode, input, (b) => runApply(mode, b, work, p.meta, sent));
     return true;
   };
 

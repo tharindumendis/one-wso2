@@ -178,6 +178,7 @@ export function useAiChat({ url, tool }: UseAiChatOptions): AiChatState {
               images: (input.images ?? []).map((i) => ({ media_type: i.media_type, data: i.data })),
               session_id: thread.sessionId,
               ...(model ? { model } : {}),
+              ...(input.state !== undefined ? { state: input.state, focus: input.focus ?? [] } : {}),
             }),
             signal: ctrl.signal,
           },
@@ -192,8 +193,9 @@ export function useAiChat({ url, tool }: UseAiChatOptions): AiChatState {
               if (!flushTimer) flushTimer = setTimeout(flush, 50);
             } else if (e.type === "tool") {
               patchMsg(mode, replyId, (m) => ({ ...m, status: e.label }));
-            } else if (e.type === "block") {
-              lastBlock = { kind: e.kind, data: e.data };
+            } else if (e.type === "block" || e.type === "change") {
+              // a change is applied like a result block: the workspace puts it through undo
+              lastBlock = e.type === "change" ? { kind: "change", data: { by: e.by, label: e.label, base: e.base, steps: e.steps } } : { kind: e.kind, data: e.data };
               try {
                 outcome = onBlock(lastBlock) || {};
               } catch (err) {

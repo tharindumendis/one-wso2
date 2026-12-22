@@ -233,3 +233,74 @@ describe("AiWorkspace", () => {
     expect(screen.getByTestId("work")).toHaveTextContent("again");
   });
 });
+
+// ---- a tool with state: Claude's changes go through the workspace -------------------------
+
+type Post = { title: string; body: string };
+
+const postTool: AiToolDef<Post> = {
+  id: "post_tool",
+  url: "/ai",
+  modes: [{ id: "edit", label: "Edit", placeholder: "Ask for a change", streamed: true, state: true }],
+  prepare: ({ text }) => ({ input: { text, context: {} } }),
+  apply: () => ({}),
+  state: {
+    toState: (w) => ({ ...w }),
+    fromState: (s) => ({ ...(s as Post) }),
+    applied: (before, after) => [(before as Post).title !== (after as Post).title ? "title changed" : ""],
+  },
+};
+
+function PostPage() {
+  const history = useWorkHistory<Post>((w) => ({ ...w }));
+  if (!history.work) history.replace({ title: "Draft", body: "Body" }, true);
+  return (
+    <AiWorkspace tool={postTool} history={history} mode="edit" onModeChange={() => undefined}>
+      <p data-testid="post">
+        {history.work?.title} / {history.work?.body} / {history.undoLabel ?? "no label"}
+      </p>
+      <button onClick={() => history.change((w) => void (w.body = "Mine"))}>Type in the body</button>
+    </AiWorkspace>
+  );
+}
+
+describe("AiWorkspace with state", () => {
+  it("sends the state and applies Claude's change, leaving out what the person changed meanwhile", async () => {
+    render(<PostPage />);
+    const user = await type("shorter");
+    const [, input, onBlock] = chat.send.mock.calls[0] as [string, { state: unknown }, (b: ChatBlock) => BlockOutcome];
+    expect(input.state).toEqual({ title: "Draft", body: "Body" });
+
+    await user.click(screen.getByText("Type in the body")); // while Claude works
+    let out: BlockOutcome = {};
+    act(() => {
+      out = onBlock({
+        kind: "change",
+        data: {
+          by: "ai",
+          label: "Shorter",
+          steps: [
+            { op: "set", path: "title", value: "T" },
+            { op: "set", path: "body", value: "Claude's body" },
+          ],
+        },
+      });
+    });
+    expect(out.applied).toBe(true);
+    expect(out.checks).toBe("title changed\nLeft out 1 step on parts you changed meanwhile.");
+    expect(screen.getByTestId("post").textContent).toBe("T / Mine / Claude: Shorter");
+  });
+
+  it("applies nothing when the change no longer fits", async () => {
+    render(<PostPage />);
+    await type("x");
+    const onBlock = chat.send.mock.calls[0][2] as (b: ChatBlock) => BlockOutcome;
+    let out: BlockOutcome = {};
+    act(() => {
+      out = onBlock({ kind: "change", data: { by: "ai", label: "x", steps: [{ op: "remove", path: "items/i9" }] } });
+    });
+    expect(out.applied).toBe(false);
+    expect(out.checks).toMatch(/no longer fits/);
+    expect(screen.getByTestId("post").textContent).toBe("Draft / Body / no label");
+  });
+});

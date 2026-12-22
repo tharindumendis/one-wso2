@@ -33,7 +33,7 @@ export interface Change {
   by: "person" | "ai";
   label: string;
   /** the history number the request was sent at (AI changes) */
-  base?: number;
+  base?: number | null;
   steps: Step[];
 }
 

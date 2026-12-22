@@ -20,6 +20,7 @@
 
 export {
   AiWorkspace,
+  type AiStateAdapter,
   type AiToolDef,
   type AiToolFiles,
   type AiWorkspaceProps,
@@ -30,6 +31,7 @@ export {
 } from "./AiWorkspace";
 export { useWorkHistory, type ChangeOptions, type WorkHistory } from "./useWorkHistory";
 export { readImage, type WorkImage } from "./images";
+export { applyChange, ChangeError, diffPaths, type Applied, type Change, type Step } from "./changes";
 export { AiChat, type AiChatProps } from "./AiChat";
 export { useAiChat, type AiChatState, type UseAiChatOptions } from "./useAiChat";
 export { aiToolLabel, useAiTools, type AiToolInfo, type AiToolsList, type ChatModel } from "./useAiTools";

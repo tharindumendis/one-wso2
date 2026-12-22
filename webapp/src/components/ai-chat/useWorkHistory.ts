@@ -36,10 +36,13 @@ export interface WorkHistory<W> {
   gen: number;
   canUndo: boolean;
   canRedo: boolean;
+  /** what undo and redo would change back, when that step has a label ("Claude: Shorter letter") */
+  undoLabel?: string;
+  redoLabel?: string;
   /** edit a copy of the work; return false to keep it unchanged */
   change: (fn: (w: W) => void | false, opts?: ChangeOptions) => void;
-  /** replace the work: fresh starts a new history, otherwise it is one undo step */
-  replace: (w: W, fresh: boolean) => void;
+  /** replace the work: fresh starts a new history, otherwise it is one undo step (with an optional label) */
+  replace: (w: W, fresh: boolean, label?: string) => void;
   undo: () => void;
   redo: () => void;
   /** back to the work as it was at the last fresh start (one undo step) */
@@ -47,6 +50,8 @@ export interface WorkHistory<W> {
 }
 
 const LIMIT = 100;
+
+type Entry<W> = { w: W; label?: string };
 const MERGE_MS = 2500;
 
 /** clone: a deep copy of the work, a stable function (e.g. imported). keys: Ctrl/⌘ Z and Shift Z (default on). */
@@ -54,16 +59,18 @@ export function useWorkHistory<W>(clone: (w: W) => W, opts: { keys?: boolean } =
   const [work, setWork] = useState<W | null>(null);
   const ref = useRef<W | null>(null);
   const start = useRef<W | null>(null);
-  const hist = useRef<{ past: W[]; future: W[]; key?: string; at: number }>({ past: [], future: [], at: 0 });
+  // each entry is the work before (past) or after (future) one step, with that step's label
+  const hist = useRef<{ past: Entry<W>[]; future: Entry<W>[]; key?: string; at: number }>({ past: [], future: [], at: 0 });
   const [rev, setRev] = useState(0);
   const [gen, setGen] = useState(0);
-  const [counts, setCounts] = useState({ past: 0, future: 0 });
+  const [counts, setCounts] = useState<{ past: number; future: number; undo?: string; redo?: string }>({ past: 0, future: 0 });
 
   const show = useCallback((w: W, redraw: boolean) => {
     ref.current = w;
     setWork(w);
     if (redraw) setRev((r) => r + 1);
-    setCounts({ past: hist.current.past.length, future: hist.current.future.length });
+    const { past, future } = hist.current;
+    setCounts({ past: past.length, future: future.length, undo: past.at(-1)?.label, redo: future.at(-1)?.label });
   }, []);
 
   const change = useCallback<WorkHistory<W>["change"]>(
@@ -75,7 +82,7 @@ export function useWorkHistory<W>(clone: (w: W) => W, opts: { keys?: boolean } =
       const h = hist.current;
       const now = Date.now();
       if (!(o.key && h.key === o.key && now - h.at < MERGE_MS)) {
-        h.past.push(prev);
+        h.past.push({ w: prev });
         if (h.past.length > LIMIT) h.past.shift();
       }
       h.key = o.key;
@@ -87,13 +94,13 @@ export function useWorkHistory<W>(clone: (w: W) => W, opts: { keys?: boolean } =
   );
 
   const replace = useCallback<WorkHistory<W>["replace"]>(
-    (w, fresh) => {
+    (w, fresh, label) => {
       if (fresh) {
         hist.current = { past: [], future: [], at: 0 };
         start.current = clone(w);
         setGen((n) => n + 1);
       } else if (ref.current !== null) {
-        hist.current.past.push(ref.current);
+        hist.current.past.push({ w: ref.current, label });
         if (hist.current.past.length > LIMIT) hist.current.past.shift();
         hist.current.future = [];
         hist.current.key = undefined;
@@ -106,19 +113,19 @@ export function useWorkHistory<W>(clone: (w: W) => W, opts: { keys?: boolean } =
   const undo = useCallback(() => {
     const h = hist.current;
     if (!h.past.length || ref.current === null) return;
-    const p = h.past.pop() as W;
-    h.future.push(ref.current);
+    const p = h.past.pop() as Entry<W>;
+    h.future.push({ w: ref.current, label: p.label });
     h.key = undefined;
-    show(p, true);
+    show(p.w, true);
   }, [show]);
 
   const redo = useCallback(() => {
     const h = hist.current;
     if (!h.future.length || ref.current === null) return;
-    const n = h.future.pop() as W;
-    h.past.push(ref.current);
+    const n = h.future.pop() as Entry<W>;
+    h.past.push({ w: ref.current, label: n.label });
     h.key = undefined;
-    show(n, true);
+    show(n.w, true);
   }, [show]);
 
   const restart = useCallback(() => {
@@ -148,6 +155,8 @@ export function useWorkHistory<W>(clone: (w: W) => W, opts: { keys?: boolean } =
     gen,
     canUndo: counts.past > 0,
     canRedo: counts.future > 0,
+    undoLabel: counts.undo,
+    redoLabel: counts.redo,
     change,
     replace,
     undo,

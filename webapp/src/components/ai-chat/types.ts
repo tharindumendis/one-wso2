@@ -19,6 +19,7 @@
 // blocks Claude sends back; everything else (streaming, history, threads, ratings,
 // errors) lives here.
 
+import type { Step } from "./changes";
 import type { ReactNode } from "react";
 
 /** One server-sent event of a chat turn (backend/shared/ai_chat/sse.py). */
@@ -27,6 +28,7 @@ export type ChatEvent =
   | { type: "token"; text: string }
   | { type: "tool"; name: string; label: string }
   | { type: "block"; kind: string; data: unknown }
+  | { type: "change"; by: "ai"; label: string; base: number | null; steps: Step[] }
   | {
       type: "usage";
       input_tokens: number;
@@ -96,6 +98,8 @@ export interface ChatModeDef {
   streamed: boolean;
   /** progress text while a one-shot reply is being made */
   busyLabel?: string;
+  /** send the tool's state (AiToolDef.state): the mode changes it, or reads it */
+  state?: boolean;
 }
 
 export interface ChatImage {
@@ -123,6 +127,10 @@ export interface SendInput {
   images?: ChatImage[];
   /** the tool's own request data, checked by the server against the mode's schema */
   context: Record<string, unknown>;
+  /** the tool's state (set by the workspace for a mode with `state`) */
+  state?: unknown;
+  /** paths the person points at ("this section") */
+  focus?: string[];
 }
 
 export interface ChatSessionSummary {

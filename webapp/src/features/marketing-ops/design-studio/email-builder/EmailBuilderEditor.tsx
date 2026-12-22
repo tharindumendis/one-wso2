@@ -69,9 +69,10 @@ import {
   useWorkHistory,
   type AiToolDef,
   type ApplyResult,
+  type Change,
   type ChatAttachment,
-  type ChatBlock,
   type ChatModeDef,
+  type Step,
 } from "@components/ai-chat";
 import { marketingOpsServiceUrls as urls } from "@config/apiConfig";
 import { useMarketingOpsGate } from "../../api/useMarketingOpsGate";
@@ -103,7 +104,7 @@ import {
   type Lib,
 } from "./engine/engine";
 import { emlToHtml, extractOutline } from "./engine/extract";
-import { rebrandCompact, rebrandText, rebrandUrl } from "./engine/rebrand";
+import { rebrandCompact, rebrandUrl } from "./engine/rebrand";
 import { sanitizeDesign } from "./engine/design";
 import { docxToOutline, pdfToOutline } from "./engine/docs";
 import { htmlToPlainText } from "./engine/toText";
@@ -124,6 +125,7 @@ const MODES: ChatModeDef[] = [
     placeholder: "Ask for a change, or paste new copy…",
     hint: "Changes the email on the right. Undo is in the toolbar.",
     streamed: false,
+    state: true,
     busyLabel: "Working on it…",
     intro: "Edit the email directly on the right: click text to type, drag blocks, use + to add components. Ask here for bigger changes.",
     starters: [
@@ -151,6 +153,7 @@ const MODES: ChatModeDef[] = [
     placeholder: "Message Claude… (attach an old email to rebrand it)",
     hint: "A Claude chat. Emails are built only from our templates.",
     streamed: true,
+    state: true,
     starters: [
       "Rebrand my old email into our style",
       "Suggest a better layout for this email",
@@ -230,37 +233,15 @@ function missingLinks(source: string, html: string): string[] {
   );
 }
 
-/** An email (full or some sections) from a reply, merged onto the email it was asked about. */
 /**
- * The email after Claude's change, or null when the reply changes nothing (an answer only).
- * The WSO2 → Choreo Labs safety net runs on what Claude wrote, never on the parts of the
- * current email it left alone (the templates' own sample copy still names WSO2 products).
+ * The WSO2 → Choreo Labs safety net on what Claude wrote: each step's new value, read as
+ * the field it goes into. The parts of the email Claude left alone are not touched (the
+ * templates' own sample copy still names WSO2 products).
  */
-function compactFrom(j: Record<string, unknown>, before: Doc): Compact | null {
-  if (j.email && typeof j.email === "object") return rebrandCompact(j.email as Compact);
-  if (Array.isArray(j.sections)) return rebrandCompact(j as unknown as Compact);
-  const c = toCompact(before);
-  let changed = false;
-  if (j.sections && typeof j.sections === "object") {
-    Object.entries(j.sections as Record<string, unknown>).forEach(([k, v]) => {
-      if (c.sections[+k] && v && typeof v === "object") {
-        c.sections[+k] = rebrandCompact(v as Compact["sections"][number]);
-        changed = true;
-      }
-    });
-  }
-  if (typeof j.preheader === "string") {
-    c.preheader = rebrandText(j.preheader);
-    changed = true;
-  }
-  return changed ? c : null;
-}
-
-/** False for an Edit reply that only answers (a note, no change to apply). */
-function hasChange(block: ChatBlock): boolean {
-  if (block.kind !== "email_patch") return true;
-  const d = (block.data ?? {}) as Record<string, unknown>;
-  return "email" in d || "sections" in d || "preheader" in d;
+function rebrandStep(st: Step): Step {
+  if (st.op !== "set" && st.op !== "insert") return st;
+  const key = st.path.split("/").pop() ?? "";
+  return { ...st, value: rebrandCompact({ [key]: st.value })[key] };
 }
 
 function fileNameOf(name: string) {
@@ -358,29 +339,20 @@ export function EmailBuilderEditor() {
     f && f.outline.trim() ? { name: f.name, kind: f.kind === "doc" ? "document" : "email", text: f.outline } : undefined;
 
   /* ----- applying Claude's results (the workspace puts the new email through undo) ----- */
-  const applyEmail = (data: unknown, before: Doc, source: string, keepBase: boolean): ApplyResult<Doc> => {
-    if (!lib) return {};
-    const c = compactFrom(data as Record<string, unknown>, before);
-    if (!c) return {};
-    if (keepBase || !c.base || !lib.templates[c.base]) c.base = before.base;
-    const next = fromCompact(c, lib, c.base === before.base ? before : undefined);
-    if (!next.sections.length) return { checks: "The email in this reply had no sections. Ask again." };
-    if (before.chrome && !next.chrome) next.chrome = clone(before.chrome);
-    const h = render(next, lib);
-    if (h === render(before, lib)) return { applied: false };
-    if (next.base !== before.base) setCurrent({ kind: "builtin", id: next.base });
+  /** After Claude's change applied: the screen follows it, and code checks the user's links and images made it in. */
+  const afterChange = (before: Compact, after: Compact, source: string): string[] => {
+    if (!lib) return [];
+    if (after.base !== before.base) setCurrent({ kind: "builtin", id: after.base });
     setShowSug(false);
     setShowOriginal(false);
     setView("edit");
+    const h = render(fromCompact(after, lib), lib);
     const missL = missingLinks(source, h);
     const imgs = Array.from(
       new Set((source.match(/^\[IMAGE\][^|]*\|\s*(\S+)/gm) || []).map((l) => l.replace(/^\[IMAGE\][^|]*\|\s*/, ""))),
     );
     const missI = imgs.filter((u) => !decodeEntities(h).includes(u) && !missL.includes(u));
-    const checks = [missL.length ? `Links not in the email: ${missL.join(", ")}` : "", missI.length ? `Images not in the email: ${missI.join(", ")}` : ""]
-      .filter(Boolean)
-      .join("\n");
-    return { work: next, applied: true, checks: checks || undefined };
+    return [missL.length ? `Links not in the email: ${missL.join(", ")}` : "", missI.length ? `Images not in the email: ${missI.join(", ")}` : ""];
   };
 
   const applyDesign = (rowsRaw: unknown, before: Doc): ApplyResult<Doc> => {
@@ -491,7 +463,7 @@ export function EmailBuilderEditor() {
           .map((m) => m.text + (m.ctx ?? ""))
           .join("\n");
         return {
-          input: { text: prompt, attachment, context: { email: toCompact(before) } },
+          input: { text: prompt, attachment, context: {} },
           meta: { source: `${said}\n${prompt}\n${attachment?.text ?? ""}`, query: "" },
         };
       }
@@ -504,14 +476,27 @@ export function EmailBuilderEditor() {
         };
       }
       const prompt = text || "Use this file's content.";
-      return { input: { text: prompt, attachment: outlineAttachment(f), context: { email: toCompact(before) } }, meta: { source, query: "" } };
+      return { input: { text: prompt, attachment: outlineAttachment(f), context: {} }, meta: { source, query: "" } };
     },
-    apply: (mode, block, before, meta) => {
+    apply: (_mode, block, before, meta) => {
       if (block.kind === "html_rows") return applyDesign(block.data, before);
       if (block.kind === "email_suggestions") return applySuggestions(block.data, meta?.source ?? "", meta?.query ?? "");
-      return applyEmail(block.data, before, meta?.source ?? "", mode === "edit");
+      return {}; // an older thread's result (email_patch, email): no longer applied
     },
-    canApply: hasChange,
+    canApply: (block) => ["change", "html_rows", "email_suggestions"].includes(block.kind),
+    // Edit and Rebrand change the compact email (ids on sections and blocks); chrome stays the editor's
+    state: {
+      toState: (d) => toCompact(d),
+      fromState: (state, prev) => {
+        if (!lib) return prev;
+        const c = state as Compact;
+        const next = fromCompact(c, lib, c.base === prev.base ? prev : undefined);
+        next.chrome = prev.chrome ? clone(prev.chrome) : undefined;
+        return next;
+      },
+      fixChange: (c: Change) => ({ ...c, steps: c.steps.map(rebrandStep) }),
+      applied: (before, after, meta) => afterChange(before as Compact, after as Compact, meta?.source ?? ""),
+    },
   };
 
   const chooseSuggestion = (sg: Suggestion) => {
@@ -690,14 +675,14 @@ export function EmailBuilderEditor() {
             </ToggleButton>
           </ToggleButtonGroup>
           <Stack direction="row">
-            <Tooltip title="Undo (Ctrl/⌘ Z)">
+            <Tooltip title={history.undoLabel ? `Undo ${history.undoLabel} (Ctrl/⌘ Z)` : "Undo (Ctrl/⌘ Z)"}>
               <span>
                 <IconButton size="small" disabled={!history.canUndo} onClick={undo}>
                   <Undo2 size={16} />
                 </IconButton>
               </span>
             </Tooltip>
-            <Tooltip title="Redo (Ctrl/⌘ Shift Z)">
+            <Tooltip title={history.redoLabel ? `Redo ${history.redoLabel} (Ctrl/⌘ Shift Z)` : "Redo (Ctrl/⌘ Shift Z)"}>
               <span>
                 <IconButton size="small" disabled={!history.canRedo} onClick={redo}>
                   <Redo2 size={16} />
