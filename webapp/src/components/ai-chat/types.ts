@@ -19,7 +19,14 @@
 // blocks Claude sends back; everything else (streaming, history, threads, ratings,
 // errors) lives here.
 
-import type { Step } from "./changes";
+import type { Change, Step } from "./changes";
+
+/** One of the options a mode with returns="options" offers; nothing applies until it is picked. */
+export interface ChangeOption {
+  title: string;
+  why: string;
+  change: Change;
+}
 import type { ReactNode } from "react";
 
 /** One server-sent event of a chat turn (backend/shared/ai_chat/sse.py). */
@@ -29,6 +36,7 @@ export type ChatEvent =
   | { type: "tool"; name: string; label: string }
   | { type: "block"; kind: string; data: unknown }
   | { type: "change"; by: "ai"; label: string; base: number | null; steps: Step[] }
+  | { type: "options"; options: ChangeOption[] }
   | {
       type: "usage";
       input_tokens: number;

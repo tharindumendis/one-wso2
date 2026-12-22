@@ -75,8 +75,9 @@ export interface AiStateAdapter<W, M = undefined> {
   toState: (work: W) => unknown;
   /** the work again, from a changed state and the work it was made from */
   fromState: (state: unknown, prev: W) => W;
-  /** code's safety nets on Claude's change before it applies (e.g. rebranding its text) */
-  fixChange?: (change: Change) => Change;
+  /** code's safety nets on Claude's change before it applies (e.g. rebranding its text, cleaning
+   *  HTML), with notes for the reply; throw an Error whose message the person should see to refuse it */
+  fixChange?: (change: Change) => { change: Change; notes?: string[] };
   /** once a change applied: notes shown under the reply, and screen updates */
   applied?: (before: unknown, after: unknown, meta?: M) => string[];
 }
@@ -148,7 +149,17 @@ export function AiWorkspace<W, F = never, M = undefined>({
     const adapter = tool.state;
     const live = history.current();
     if (!adapter || live === null) return { applied: false };
-    const change = adapter.fixChange ? adapter.fixChange(data) : data;
+    let change = data;
+    let fixed: string[] = [];
+    if (adapter.fixChange) {
+      try {
+        const f = adapter.fixChange(data);
+        change = f.change;
+        fixed = f.notes ?? [];
+      } catch (e) {
+        return { applied: false, checks: e instanceof Error ? e.message : String(e) };
+      }
+    }
     const now = adapter.toState(live);
     const person = sent === undefined ? [] : diffPaths(sent, now);
     let r;
@@ -162,7 +173,7 @@ export function AiWorkspace<W, F = never, M = undefined>({
       : "";
     if (!r.applied.length) return { applied: false, checks: skipped || undefined };
     history.replace(adapter.fromState(r.state, live), false, `Claude: ${change.label}`);
-    const notes = [...(adapter.applied?.(now, r.state, meta) ?? []), skipped].filter(Boolean);
+    const notes = [...fixed, ...(adapter.applied?.(now, r.state, meta) ?? []), skipped].filter(Boolean);
     return { applied: true, checks: notes.join("\n") || undefined };
   };
 

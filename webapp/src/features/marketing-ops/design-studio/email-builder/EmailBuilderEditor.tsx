@@ -66,10 +66,12 @@ import {
 } from "@wso2/oxygen-ui-icons-react";
 import {
   AiWorkspace,
+  applyChange,
   useWorkHistory,
   type AiToolDef,
   type ApplyResult,
   type Change,
+  type ChangeOption,
   type ChatAttachment,
   type ChatModeDef,
   type Step,
@@ -245,6 +247,14 @@ function rebrandStep(st: Step): Step {
   return { ...st, value: rebrandCompact({ [key]: st.value })[key] };
 }
 
+/** An AI design's body rows, when the compact email is one (a single custom section); else null. */
+function designRows(c: unknown): string | null {
+  const secs = (c as { sections?: { kind?: string; blocks?: { t?: string; html?: unknown }[] }[] } | null)?.sections;
+  if (!Array.isArray(secs) || secs.length !== 1 || secs[0]?.kind !== "custom") return null;
+  const b = secs[0].blocks?.find((x) => x.t === "html");
+  return typeof b?.html === "string" ? b.html : null;
+}
+
 function fileNameOf(name: string) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".html";
 }
@@ -341,13 +351,41 @@ export function EmailBuilderEditor() {
 
   /* ----- applying Claude's results (the workspace puts the new email through undo) ----- */
   /** After Claude's change applied: the screen follows it, and code checks the user's links and images made it in. */
+  /** The email from a compact state: an AI design from its rows, otherwise from the templates' blocks. */
+  const docFrom = (c: Compact, prev?: Doc): Doc => {
+    const rows = designRows(c);
+    if (rows !== null) return fromDesign(rows, lib!, prev && designOf(prev) ? prev : undefined);
+    return fromCompact(c, lib!, prev && c.base === prev.base ? prev : undefined);
+  };
+
+  /**
+   * Code's safety nets on Claude's change: an AI design's rows are cleaned (sanitizeDesign), and
+   * the WSO2 → Choreo Labs rebrand runs on every other value Claude wrote.
+   */
+  const fixChange = (c: Change): { change: Change; notes: string[] } => {
+    const fixes: string[] = [];
+    const steps = c.steps.map((st): Step => {
+      if (st.op !== "set" && st.op !== "insert") return st;
+      const whole = st.path === "";
+      const rows = whole ? designRows(st.value) : st.path.endsWith("/html") && typeof st.value === "string" ? st.value : null;
+      if (rows === null) return rebrandStep(st);
+      const clean = sanitizeDesign(rows, lib!);
+      if (!clean.rows) throw new Error("I couldn't use the design from this reply. Ask me to try again.");
+      fixes.push(...clean.fixes);
+      const value = whole ? { ...(st.value as Compact), sections: [{ kind: "custom", blocks: [{ t: "html", html: clean.rows }] }] } : clean.rows;
+      return { ...st, value };
+    });
+    return { change: { ...c, steps }, notes: fixes.length ? ["Fixed in code:\n• " + fixes.join("\n• ")] : [] };
+  };
+
   const afterChange = (before: Compact, after: Compact, source: string): string[] => {
     if (!lib) return [];
-    if (after.base !== before.base) setCurrent({ kind: "builtin", id: after.base });
+    if (designRows(after) !== null && designRows(before) === null) setCurrent({ kind: "builtin", id: "generic" });
+    else if (after.base !== before.base) setCurrent({ kind: "builtin", id: after.base });
     setShowSug(false);
     setShowOriginal(false);
     setView("edit");
-    const h = render(fromCompact(after, lib), lib);
+    const h = render(docFrom(after), lib);
     const missL = missingLinks(source, h);
     const imgs = Array.from(
       new Set((source.match(/^\[IMAGE\][^|]*\|\s*(\S+)/gm) || []).map((l) => l.replace(/^\[IMAGE\][^|]*\|\s*/, ""))),
@@ -356,32 +394,24 @@ export function EmailBuilderEditor() {
     return [missL.length ? `Links not in the email: ${missL.join(", ")}` : "", missI.length ? `Images not in the email: ${missI.join(", ")}` : ""];
   };
 
-  const applyDesign = (rowsRaw: unknown, before: Doc): ApplyResult<Doc> => {
-    if (!lib || typeof rowsRaw !== "string") return {};
-    const { rows, fixes } = sanitizeDesign(rowsRaw, lib);
-    if (!rows) return { checks: "I couldn't use the design from this reply. Ask me to try again." };
-    const next = fromDesign(rows, lib, designOf(before) ? before : undefined);
-    if (before.chrome && !next.chrome) next.chrome = clone(before.chrome);
-    const checks = fixes.length ? "Fixed in code:\n• " + fixes.join("\n• ") : undefined;
-    if (render(next, lib) === render(before, lib)) return { applied: false, checks };
-    setCurrent({ kind: "builtin", id: "generic" });
-    setShowSug(false);
-    setShowOriginal(false);
-    return { work: next, applied: true, checks };
-  };
-
-  const applySuggestions = (data: unknown, source: string, query: string): ApplyResult<Doc> => {
-    if (!lib) return {};
-    const list = ((data as { suggestions?: { title: string; why: string; email: Compact }[] }).suggestions || []).slice(0, 3);
-    const chrome = currentDoc()?.chrome;
-    const out: Suggestion[] = list
-      .map((sg) => {
-        const d = fromCompact(rebrandCompact(sg.email), lib);
+  /** New designs: each option is a change; nothing applies until one is picked. */
+  const applyOptions = (data: unknown, source: string, query: string): ApplyResult<Doc> => {
+    const live = currentDoc();
+    if (!lib || !live) return {};
+    const now = toCompact(live);
+    const chrome = live.chrome;
+    const out: Suggestion[] = [];
+    for (const o of ((data as { options?: ChangeOption[] }).options || []).slice(0, 3)) {
+      try {
+        const d = docFrom(applyChange(now, fixChange(o.change).change).state as Compact);
         if (chrome && pairId) d.chrome = clone(chrome);
+        if (!d.sections.length) continue;
         const h = render(d, lib);
-        return { title: sg.title || infoOf(d.base)?.name || "Suggestion", why: sg.why, doc: d, html: h, missing: missingLinks(source, h) };
-      })
-      .filter((x) => x.doc.sections.length);
+        out.push({ title: o.title || infoOf(d.base)?.name || "Suggestion", why: o.why, doc: d, html: h, missing: missingLinks(source, h) });
+      } catch {
+        // an option that can't be built is left out
+      }
+    }
     if (!out.length) return { checks: "None of the designs could be used. Ask again." };
     setSuggestions(out);
     setShowSug(true);
@@ -479,23 +509,21 @@ export function EmailBuilderEditor() {
       const prompt = text || "Use this file's content.";
       return { input: { text: prompt, attachment: outlineAttachment(f), context: {} }, meta: { source, query: "" } };
     },
-    apply: (_mode, block, before, meta) => {
-      if (block.kind === "html_rows") return applyDesign(block.data, before);
-      if (block.kind === "email_suggestions") return applySuggestions(block.data, meta?.source ?? "", meta?.query ?? "");
-      return {}; // an older thread's result (email_patch, email): no longer applied
+    apply: (_mode, block, _before, meta) => {
+      if (block.kind === "options") return applyOptions(block.data, meta?.source ?? "", meta?.query ?? "");
+      return {}; // an older thread's result (email_patch, email, html_rows, email_suggestions): no longer applied
     },
-    canApply: (block) => ["change", "html_rows", "email_suggestions"].includes(block.kind),
-    // Edit and Rebrand change the compact email (ids on sections and blocks); chrome stays the editor's
+    canApply: (block) => block.kind === "change" || block.kind === "options",
+    // the compact email (ids on sections and blocks) is what Claude changes; chrome stays the editor's
     state: {
       toState: (d) => toCompact(d),
       fromState: (state, prev) => {
         if (!lib) return prev;
-        const c = state as Compact;
-        const next = fromCompact(c, lib, c.base === prev.base ? prev : undefined);
+        const next = docFrom(state as Compact, prev);
         next.chrome = prev.chrome ? clone(prev.chrome) : undefined;
         return next;
       },
-      fixChange: (c: Change) => ({ ...c, steps: c.steps.map(rebrandStep) }),
+      fixChange,
       applied: (before, after, meta) => afterChange(before as Compact, after as Compact, meta?.source ?? ""),
     },
   };

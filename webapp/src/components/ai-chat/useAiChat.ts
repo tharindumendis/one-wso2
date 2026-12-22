@@ -193,9 +193,14 @@ export function useAiChat({ url, tool }: UseAiChatOptions): AiChatState {
               if (!flushTimer) flushTimer = setTimeout(flush, 50);
             } else if (e.type === "tool") {
               patchMsg(mode, replyId, (m) => ({ ...m, status: e.label }));
-            } else if (e.type === "block" || e.type === "change") {
-              // a change is applied like a result block: the workspace puts it through undo
-              lastBlock = e.type === "change" ? { kind: "change", data: { by: e.by, label: e.label, base: e.base, steps: e.steps } } : { kind: e.kind, data: e.data };
+            } else if (e.type === "block" || e.type === "change" || e.type === "options") {
+              // changes and options are handled like result blocks (the workspace puts a change through undo)
+              lastBlock =
+                e.type === "change"
+                  ? { kind: "change", data: { by: e.by, label: e.label, base: e.base, steps: e.steps } }
+                  : e.type === "options"
+                    ? { kind: "options", data: { options: e.options } }
+                    : { kind: e.kind, data: e.data };
               try {
                 outcome = onBlock(lastBlock) || {};
               } catch (err) {
