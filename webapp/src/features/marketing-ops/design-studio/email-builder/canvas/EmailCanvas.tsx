@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/immutability, react-hooks/refs, react-hooks/set-state-in-effect -- ported from the standalone email tool; kept close to the source (zero-width characters in the regexes are intended) */
+/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/immutability, react-hooks/refs -- ported from the standalone email tool; kept close to the source (zero-width characters in the regexes are intended) */
 
 // Ported from the standalone Choreo email tool (Choreo-email-builder @ cdf7d56): its
 // class names are kept and backed by ./emailCanvas.css, scoped to .eb-canvas.
@@ -52,6 +52,7 @@ import {
   type List,
   type ListItem,
 } from "../engine/engine";
+import { useDraft } from "../useDraft";
 
 /**
  * Visual editor for an email (Elementor-style), all in code — no AI:
@@ -1029,19 +1030,18 @@ function SettingsPop({ doc, lib, bid, item, only, onChange, onClose }: { doc: Do
 
 /** Input that commits on blur / Enter (so the canvas isn't rebuilt on every key). */
 function DraftInput({ value, onCommit, className, placeholder }: { value: string; onCommit: (v: string) => void; className: string; placeholder?: string }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
+  const d = useDraft(value, onCommit);
   return (
     <input
       className={className}
-      value={v}
+      value={d.value}
       placeholder={placeholder}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => v !== value && onCommit(v)}
+      onChange={(e) => d.onChange(e.target.value)}
+      onBlur={d.onBlur}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.preventDefault();
-          if (v !== value) onCommit(v);
+          d.commit();
         }
       }}
     />

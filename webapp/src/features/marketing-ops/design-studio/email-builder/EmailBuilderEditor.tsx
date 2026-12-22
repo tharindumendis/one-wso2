@@ -108,6 +108,7 @@ import { rebrandCompact, rebrandUrl } from "./engine/rebrand";
 import { sanitizeDesign } from "./engine/design";
 import { docxToOutline, pdfToOutline } from "./engine/docs";
 import { htmlToPlainText } from "./engine/toText";
+import { useDraft } from "./useDraft";
 
 type Mode = "edit" | "designs" | "rebrand" | "design";
 type Attached = { name: string; outline: string; raw: string; kind: "email" | "doc" };
@@ -746,7 +747,7 @@ export function EmailBuilderEditor() {
             <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
               Inbox preview text
             </Typography>
-            <PreheaderInput key={doc.preheader[0]} value={htmlToText(doc.preheader[0])} onCommit={(v) => change((d) => void (d.preheader[0] = encodeText(v)))} />
+            <PreheaderInput value={htmlToText(doc.preheader[0])} onCommit={(v) => change((d) => void (d.preheader[0] = encodeText(v)))} />
           </Stack>
         )}
 
@@ -895,14 +896,13 @@ export function EmailBuilderEditor() {
 }
 
 function PreheaderInput({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
-  // remounted (key) when the email's preheader changes, so local text starts from it
-  const [v, setV] = useState(value);
+  const d = useDraft(value, onCommit);
   return (
     <InputBase
       fullWidth
-      value={v}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => v !== value && onCommit(v)}
+      value={d.value}
+      onChange={(e) => d.onChange(e.target.value)}
+      onBlur={d.onBlur}
       onKeyDown={(e) => e.key === "Enter" && (e.currentTarget.querySelector("input") ?? (e.target as HTMLInputElement)).blur()}
       sx={{ fontSize: 13 }}
     />
